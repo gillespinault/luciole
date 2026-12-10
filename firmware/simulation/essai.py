@@ -238,6 +238,43 @@ def essai_onde(F):
             ("onde : toutes revenues à l'ambre après", fin is not None and 4.5 <= (d or 0) + fin <= 5.5 and ambre, "%.1f s" % ((d or 0) + (fin or 99)))]
 
 
+def essai_arcenciel(F):
+    """Réglage heart_rainbow : ensemble, l'arc-en-ciel continue et c'est le cœur qui fixe la luminosité."""
+    m = F(3, pertes=0.05)
+    m.tourne(15)
+
+    def releve(secondes):
+        """Par luciole : la lumière totale du ruban à chaque pas, et les couleurs dominantes vues sur le ruban."""
+        lum, dom = [[] for _ in m.l], [set() for _ in m.l]
+        for _ in range(int(secondes * 1e6 / PAS)):
+            m.pas()
+            for i, a in enumerate(m.l):
+                e = a.etat()
+                px = [tuple(p) for p in e.px[:e.leds]]
+                lum[i].append(sum(sum(p) for p in px))
+                dom[i] |= {max(range(3), key=lambda k: p[k]) for p in px if sum(p)}
+        return lum, dom
+
+    lum, dom = releve(2.5)
+    out = [("réglage à 0 : ensemble, tout le ruban reste ambre", all(a.etat().together for a in m.l) and all(d == {0} for d in dom), "couleurs dominantes %s" % [sorted(d) for d in dom])]
+    for a in m.l:
+        a.cmd("set heart_rainbow 1")
+    m.tourne(1)
+    lum, dom = releve(2.5)
+    out.append(("réglage à 1 : rouge, vert et bleu sur chaque ruban", all(d == {0, 1, 2} for d in dom), "couleurs dominantes %s" % [sorted(d) for d in dom]))
+    creux = [min(l) / max(l) for l in lum]
+    out.append(("… et le ruban bat : creux sous le tiers du sommet", all(c < 0.34 for c in creux), "creux à %s du sommet" % ", ".join("%.2f" % c for c in creux)))
+    sommets = [l.index(max(l)) * PAS / 1000 for l in lum]
+    ecart = max((abs(a - b) + 416) % 833 - 416 for a in sommets for b in sommets)   # 833 ms entre deux battements
+    out.append(("… au même instant sur les trois", abs(ecart) <= 40, "écart de %d ms au plus" % abs(ecart)))
+    m.l[0].cmd("clic")
+    m.tourne(2, jusqua=lambda: all(a.etat().playing for a in m.l))
+    fin = m.tourne(8, jusqua=lambda: not any(a.etat().playing for a in m.l))
+    lum, dom = releve(2.5)
+    out.append(("… et l'arc-en-ciel revient après une onde", fin is not None and all(d == {0, 1, 2} for d in dom), "onde finie : %s" % (fin is not None)))
+    return out
+
+
 def essai_equipes(F):
     out = []
     for n, k in ((15, 3), (20, 4), (20, 5), (13, 3)):
@@ -444,7 +481,7 @@ def essai_v0(F):
     return out
 
 
-ESSAIS = {"v0": essai_v0, "ensemble": essai_ensemble, "onde": essai_onde, "equipes": essai_equipes, "vote": essai_vote,
+ESSAIS = {"v0": essai_v0, "ensemble": essai_ensemble, "onde": essai_onde, "arcenciel": essai_arcenciel, "equipes": essai_equipes, "vote": essai_vote,
           "jauge": essai_jauge, "ligne": essai_ligne, "salle": essai_salle, "maitre": essai_maitre}
 
 

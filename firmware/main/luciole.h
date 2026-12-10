@@ -52,7 +52,7 @@
 #pragma once
 #include <stdint.h>
 
-#define L2_FW_VERSION       "8.1.0"
+#define L2_FW_VERSION       "8.2.0"
 
 /* Les cartes (brochage, reconnaissance au démarrage, alimentation de la carte
  * v0) sont dans carte.h. */
@@ -156,6 +156,11 @@
  * décroissance exponentielle, deuxième coup plus faible. Repos à FLOOR. */
 #define L2_HEART_BPB        3
 #define L2_HEART_FLOOR      0.25f
+/* Couleur du ruban quand on est ensemble : 0 = la couleur de base (ambre),
+ * 1 = l'arc-en-ciel qui continue de défiler. Dans les deux cas, c'est le cœur
+ * qui fixe la luminosité. Entre les deux, un mélange. Le défilement reste
+ * propre à chaque luciole : seul le battement est commun. */
+#define L2_HEART_RAINBOW    0.0f
 #define L2_HEART_TAU_MS     120
 #define L2_HEART_DUB        0.6f
 #define L2_HEART_GAP_MS     180

@@ -1,6 +1,7 @@
 /*
  * Luciole² — firmware 8 : seule, arc-en-ciel ; ensemble, ambre et cœur du
- * groupe ; appui, onde inondée qui colore un moment. En plus, des scènes
+ * groupe (ou l'arc-en-ciel qui continue et qui bat, réglage heart_rainbow) ;
+ * appui, onde inondée qui colore un moment. En plus, des scènes
  * lancées par une luciole maître reliée en USB : équipes de couleurs, vote,
  * jauge (luciole.h). Contrat radio v1, nombre de LED en configuration. Trois
  * cartes : M5NanoC6, M5AtomS3 Lite, et la carte Luciole v0, reconnue au
@@ -162,7 +163,7 @@ static int      s_table_count = 0;       /* voisines en table */
 /* Les valeurs par défaut sont celles de luciole.h ; les macros du code   */
 /* sont redirigées vers ces champs juste après la table.                  */
 typedef struct {
-    float base_hue, rainbow_b, rainbow_flow, heart_bpb, heart_floor;
+    float base_hue, rainbow_b, rainbow_flow, heart_bpb, heart_floor, heart_rainbow;
     float wave_sweep, wave_trail, wave_jitter, wave_suppress, wave_relay_min;
     float beacon_rate, strip_max, strip_peak_ma, led_ma;
 } l2_params_t;
@@ -176,6 +177,7 @@ static const l2_param_desc_t PARAMS[] = {
     PD(rainbow_flow,   L2_RAINBOW_FLOW,             -2,   2,     "tours/s : defilement de l'arc-en-ciel"),
     PD(heart_bpb,      L2_HEART_BPB,                1,    6,     "battements par cycle de 2,5 s (3 = 72 bpm)"),
     PD(heart_floor,    L2_HEART_FLOOR,              0,    1,     "0..1 : luminosite au repos entre deux battements"),
+    PD(heart_rainbow,  L2_HEART_RAINBOW,            0,    1,     "0..1 : ensemble, 0 = couleur de base, 1 = arc-en-ciel qui bat"),
     PD(wave_sweep,     L2_WAVE_SWEEP_US / 1000,     50,   5000,  "ms : traversee du ruban"),
     PD(wave_trail,     L2_WAVE_TRAIL_US / 1000,     0,    20000, "ms : trainee, la couleur de l'onde s'efface (traversee + trainee = periode refractaire)"),
     PD(wave_jitter,    L2_WAVE_JITTER_US / 1000,    0,    5000,  "ms : rediffusion dans 0..jitter apres la premiere copie"),
@@ -196,6 +198,7 @@ static inline float *param_ptr(const l2_param_desc_t *d) { return (float *)((cha
 #undef L2_RAINBOW_FLOW
 #undef L2_HEART_BPB
 #undef L2_HEART_FLOOR
+#undef L2_HEART_RAINBOW
 #undef L2_WAVE_SWEEP_US
 #undef L2_WAVE_TRAIL_US
 #undef L2_WAVE_JITTER_US
@@ -210,6 +213,7 @@ static inline float *param_ptr(const l2_param_desc_t *d) { return (float *)((cha
 #define L2_RAINBOW_FLOW       P.rainbow_flow
 #define L2_HEART_BPB          ((int)(P.heart_bpb + 0.5f))
 #define L2_HEART_FLOOR        P.heart_floor
+#define L2_HEART_RAINBOW      P.heart_rainbow
 #define L2_WAVE_SWEEP_US      ((int64_t)(P.wave_sweep * 1000))
 #define L2_WAVE_TRAIL_US      ((int64_t)(P.wave_trail * 1000))
 #define L2_WAVE_JITTER_US     ((int64_t)(P.wave_jitter * 1000))
@@ -1134,13 +1138,18 @@ static void render(int64_t now, float px[L2_STRIP_LEDS_MAX][3])
     float heart = heart_level(x);
     int st = scene_type();
     if (st == L2_SCENE_NORMAL) {
-        /* Seule : arc-en-ciel qui défile, luminosité fixe. Ensemble : ambre
-         * qui bat le cœur. Entre les deux, fondu. */
+        /* Seule : arc-en-ciel qui défile, luminosité fixe. Ensemble : le cœur
+         * fixe la luminosité ; la couleur est l'ambre, ou l'arc-en-ciel qui
+         * continue de défiler (L2_HEART_RAINBOW). Entre seule et ensemble, fondu. */
         float solid[3]; hue_to_rgb(s_hue, solid);
+        float mix = L2_HEART_RAINBOW;
         for (int p = 0; p < N; p++) {
             float u = p / (float)N;
             float rain[3]; hue_to_rgb(360.0f * (u - s_rainbow_pos), rain);
-            for (int k = 0; k < 3; k++) px[p][k] = rain[k] * L2_RAINBOW_B * (1 - f) + solid[k] * heart * f;
+            for (int k = 0; k < 3; k++) {
+                float tog = solid[k] + (rain[k] - solid[k]) * mix;
+                px[p][k] = rain[k] * L2_RAINBOW_B * (1 - f) + tog * heart * f;
+            }
         }
         /* Veille : seule, le fond s'éteint ; ensemble, il bat quand même. Une onde
          * reste visible dans tous les cas : c'est un acte, pas un état. */

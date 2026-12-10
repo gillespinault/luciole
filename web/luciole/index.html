@@ -297,7 +297,7 @@ function renderStatus(d) {
   let e = Math.exp(-tt / 120); if (tt >= 180) e += 0.6 * Math.exp(-(tt - 180) / 120); const floor = params.heart_floor?.v ?? 0.25, heart = floor + (1 - floor) * Math.min(1, e);
   const lit = tf + (1 - tf) * (d.veille ? 0 : 1);
   st.style.opacity = lit * ((1 - tf) * 0.7 + tf * heart);
-  for (let p = 0; p < n; p++) st.children[p].style.background = tf > 0.5 ? hsv(d.hue) : hsv(p * 360 / n);
+  for (let p = 0; p < n; p++) st.children[p].style.background = tf > 0.5 && (params.heart_rainbow?.v ?? 0) < 0.5 ? hsv(d.hue) : hsv(p * 360 / n);
   chartPush(d); if (recording) recPush(d);
   const nb = d.nb.slice().sort((a, b) => b.rssi_f - a.rssi_f);
   $('nb').innerHTML = nb.map(n => `<tr><td>${label(n)}</td><td>${n.rssi} dBm</td><td>${n.rssi_f.toFixed(1)}</td>
@@ -309,14 +309,15 @@ function setTestUi(t) { const map = { 0: 'off', 1: 'white', 2: 'black', 3: 'px',
 /* ---------- Paramètres : groupes et aide ---------- */
 const ESSENTIELS = ['rainbow_b', 'heart_bpb', 'heart_floor', 'wave_trail', 'strip_max', 'strip_peak_ma', 'led_ma'];
 const GROUPES = {
-  'Couleur et rendu': ['base_hue', 'rainbow_flow', 'wave_sweep'],
+  'Couleur et rendu': ['base_hue', 'heart_rainbow', 'rainbow_flow', 'wave_sweep'],
   'Onde (inondation)': ['wave_jitter', 'wave_suppress', 'wave_relay_min'],
   'Radio': ['beacon_rate'],
 };
-const TITRES = { base_hue: 'Couleur de base', rainbow_b: 'Luminosité de l\'arc-en-ciel', rainbow_flow: 'Vitesse de l\'arc-en-ciel', heart_bpb: 'Rythme du cœur', heart_floor: 'Repos entre deux battements', wave_sweep: 'Traversée du ruban', wave_trail: 'Traînée de l\'onde (période réfractaire)', wave_jitter: 'Délai de rediffusion', wave_suppress: 'Suppression des rediffusions', wave_relay_min: 'Délai entre rediffusions', beacon_rate: 'Débit visé sur le canal', strip_max: 'Plafond de luminosité', strip_peak_ma: 'Courant de pic admis', led_ma: 'Courant d\'une composante' };
+const TITRES = { base_hue: 'Couleur de base', rainbow_b: 'Luminosité de l\'arc-en-ciel', rainbow_flow: 'Vitesse de l\'arc-en-ciel', heart_rainbow: 'Arc-en-ciel quand on est ensemble', heart_bpb: 'Rythme du cœur', heart_floor: 'Repos entre deux battements', wave_sweep: 'Traversée du ruban', wave_trail: 'Traînée de l\'onde (période réfractaire)', wave_jitter: 'Délai de rediffusion', wave_suppress: 'Suppression des rediffusions', wave_relay_min: 'Délai entre rediffusions', beacon_rate: 'Débit visé sur le canal', strip_max: 'Plafond de luminosité', strip_peak_ma: 'Courant de pic admis', led_ma: 'Courant d\'une composante' };
 const AIDE = {
   base_hue: 'Teinte (degrés) du ruban quand la luciole est ensemble : 30 = ambre. Une onde la recouvre le temps de son animation, puis s\'efface ; elle ne la change plus (firmware 8).',
   rainbow_b: 'Luminosité (0 à 1) de l\'arc-en-ciel quand la luciole est seule. Ensemble, c\'est le cœur qui fixe la luminosité (repos … 1).',
+  heart_rainbow: 'Couleur du ruban quand la luciole est ensemble : 0 = la couleur de base (ambre), 1 = l\'arc-en-ciel continue de défiler. Dans les deux cas, c\'est le cœur qui fixe la luminosité. Entre 0 et 1, un mélange. Le défilement reste propre à chaque luciole (firmware 8.2).',
   rainbow_flow: 'Vitesse de défilement de l\'arc-en-ciel en tours par seconde (un tour = le motif a parcouru tout le ruban). Négatif = vers la gauche. 0,1 = un tour en 10 s.',
   heart_bpb: 'Battements par cycle commun de 2,5 s : 2 = 48 bpm, 3 = 72, 4 = 96. Un nombre entier par cycle garde toutes les lucioles du groupe exactement en phase. Le même réglage doit être sur toutes les lucioles.',
   heart_floor: 'Luminosité (0 à 1) du ruban entre deux battements, quand on est ensemble. 0 = noir entre les coups, 0,25 = la couleur reste visible.',
