@@ -7,27 +7,10 @@
 #include "luciole.h"
 #include "carte.h"
 
-#if CONFIG_IDF_TARGET_ESP32S3
-/* ------------------------------------------------------------------ */
-/* M5AtomS3 Lite : la puce suffit à le reconnaître.                     */
-static const l2_carte_t ATOMS3 = {
-    .id = L2_CARTE_ATOMS3, .name = "M5AtomS3Lite",
-    .rgb_data_gpio = 35,    /* LED RGB intégrée (WS2812C) */
-    .rgb_power_gpio = -1,
-    .button_gpio = 41, .button_pullup = true,
-    .blue_led_gpio = -1,
-    .strip_gpio = 2,        /* Grove G1/G2 : à vérifier à l'ohmmètre, fil jaune = G2 supposé */
-    .led_idle_ma = L2_LED_IDLE_MA,
-};
-const l2_carte_t *carte_detect(void) { return &ATOMS3; }
-const char *carte_evidence(void) { return "ESP32-S3 : M5AtomS3 Lite"; }
-void carte_v0_start(void) {}
-void carte_v0_measure(v0_measure_t *m) { *m = (v0_measure_t){0}; }
-void carte_v0_rail(bool on) { (void)on; }
-void carte_v0_charge_stop(bool stop) { (void)stop; }
-void carte_v0_sleep_until_usb(void) {}
+#if !CONFIG_IDF_TARGET_ESP32C6
+#error "Luciole² vise l'ESP32-C6 : M5NanoC6 et carte Luciole v0"
+#endif
 
-#elif CONFIG_IDF_TARGET_ESP32C6
 /* ------------------------------------------------------------------ */
 /* ESP32-C6 : M5NanoC6 ou carte Luciole v0.                             */
 #include "freertos/FreeRTOS.h"
@@ -259,6 +242,3 @@ void carte_v0_sleep_until_usb(void)
     esp_deep_sleep_start();
 }
 
-#else
-#error "carte non supportée : ajouter sa description dans carte.c"
-#endif

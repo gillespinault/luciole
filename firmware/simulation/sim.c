@@ -102,6 +102,13 @@ esp_err_t gpio_set_level(int gpio, uint32_t level) { return 0; }
 int gpio_get_level(int gpio) { return gpio == s_carte->button_gpio ? sim_btn : 1; }
 esp_err_t usb_serial_jtag_driver_install(usb_serial_jtag_driver_config_t *c) { return 0; }
 void usb_serial_jtag_vfs_use_driver(void) {}
+/* File d'émission de la console : bloquée ou non, et le nombre de relances du tampon. */
+static int sim_usb_stuck, sim_usb_kicks;
+esp_err_t usb_serial_jtag_wait_tx_done(TickType_t ticks) { return sim_usb_stuck ? ESP_ERR_TIMEOUT : ESP_OK; }
+void usb_serial_jtag_ll_txfifo_flush(void) { sim_usb_kicks++; }
+int sim_usb(int stuck) { sim_usb_stuck = stuck; return sim_usb_kicks; }
+esp_err_t esp_task_wdt_add(void *task) { return ESP_OK; }
+esp_err_t esp_task_wdt_reset(void) { return ESP_OK; }
 esp_err_t led_strip_new_rmt_device(const led_strip_config_t *c, const led_strip_rmt_config_t *r, led_strip_handle_t *h)
 { sim_strips[sim_nstrips].ext = c->strip_gpio_num == s_carte->strip_gpio; *h = &sim_strips[sim_nstrips++]; return 0; }
 /* Carte v0 : aucune trame ne doit partir vers la rangée tant que son rail est coupé. */

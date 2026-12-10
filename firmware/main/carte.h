@@ -1,12 +1,13 @@
 /*
  * Luciole² — les cartes : ce que le firmware sait du matériel qui le porte.
  *
- * Trois cartes. Le M5AtomS3 Lite a sa puce (ESP32-S3) et son binaire. Le
- * M5NanoC6 et la carte Luciole v0 ont la même puce (ESP32-C6) : la page
- * d'installation ne peut pas les distinguer, et un binaire du NanoC6 posé sur
- * une carte v0 pousserait GPIO19 contre la sortie du chargeur. Il n'y a donc
- * qu'un binaire pour l'ESP32-C6, qui reconnaît sa carte au démarrage, avant
- * de piloter la moindre broche (carte_detect).
+ * Deux cartes, le M5NanoC6 et la carte Luciole v0, sur la même puce
+ * (ESP32-C6) : la page d'installation ne peut pas les distinguer, et un
+ * binaire du NanoC6 posé sur une carte v0 pousserait GPIO19 contre la sortie
+ * du chargeur. Il n'y a donc qu'un binaire, qui reconnaît sa carte au
+ * démarrage, avant de piloter la moindre broche (carte_detect). Le M5AtomS3
+ * Lite (ESP32-S3), jamais validé sur matériel, n'est plus pris en charge
+ * depuis 8.2.1.
  *
  * Le reste du firmware ne connaît que la description ci-dessous, et, pour la
  * carte v0, les quelques fonctions qui touchent à son alimentation. Leur
@@ -18,13 +19,13 @@
 #include <stdint.h>
 #include "carte_v0.h"
 
-typedef enum { L2_CARTE_NANOC6, L2_CARTE_ATOMS3, L2_CARTE_V0 } l2_carte_id_t;
+typedef enum { L2_CARTE_NANOC6, L2_CARTE_V0 } l2_carte_id_t;
 
 /* Brochage d'une carte. -1 = absent. */
 typedef struct {
     l2_carte_id_t id;
     const char *name;
-    int   rgb_data_gpio;    /* LED RGB intégrée (NanoC6, AtomS3) */
+    int   rgb_data_gpio;    /* LED RGB intégrée (NanoC6) */
     int   rgb_power_gpio;   /* alimentation de cette LED */
     int   button_gpio;      /* bouton utilisateur, actif bas */
     bool  button_pullup;    /* rappel interne ; la carte v0 a le sien */

@@ -1,10 +1,10 @@
 # Luciole² — firmware
 
-Essaim de lumières de vélo pour M5Stack NanoC6 (ESP32-C6), AtomS3 Lite (ESP32-S3) et carte Luciole v0 (ESP32-C6, quinze LED et batterie sur la carte) : ruban SK6812, ESP-NOW longue portée en diffusion, sans Wi-Fi station ni serveur. Les unités ne parlent qu'entre elles et tout est borné pour tenir en foule (milliers d'unités à portée radio).
+Essaim de lumières de vélo pour M5Stack NanoC6 et carte Luciole v0 (quinze LED et batterie sur la carte), tous deux sur ESP32-C6 : ruban SK6812, ESP-NOW longue portée en diffusion, sans Wi-Fi station ni serveur. Les unités ne parlent qu'entre elles et tout est borné pour tenir en foule (milliers d'unités à portée radio).
 
 Documentation du projet : wiki Outline, collection Luciole². Simulation d'un Critical Mass avec les mêmes règles : `../sim/index.html`. Installation par USB depuis le navigateur : `../web/`.
 
-Deux numéros de version, indépendants : `L2_FW_VERSION` (le firmware, 8.2.0) et `L2_PROTO_VERSION` (le contrat radio, 1). Le contrat est décrit en bas de `main/luciole.h` et dans la page Architecture et protocole du wiki : canal, mode longue portée, cycle, format des trames, règles d'évolution. Une luciole déjà distribuée doit rester membre de l'essaim avec les firmwares futurs.
+Deux numéros de version, indépendants : `L2_FW_VERSION` (le firmware, 8.2.1) et `L2_PROTO_VERSION` (le contrat radio, 1). Le contrat est décrit en bas de `main/luciole.h` et dans la page Architecture et protocole du wiki : canal, mode longue portée, cycle, format des trames, règles d'évolution. Une luciole déjà distribuée doit rester membre de l'essaim avec les firmwares futurs.
 
 ## Cartes et configuration
 
@@ -12,9 +12,9 @@ Un seul binaire par puce. Le brochage de chaque carte est une description dans `
 
 Le NanoC6 et la carte Luciole v0 ont la même puce, donc le même binaire : il reconnaît sa carte au démarrage, avant de piloter la moindre broche. Il interroge l'accéléromètre de la carte v0, sur deux broches qui ne sont reliées à rien sur un NanoC6. Si l'accéléromètre se tait, il regarde le pont de mesure de la batterie. La commande `carte` dit ce qui a été reconnu et pourquoi. Voir « Carte Luciole v0 » plus bas.
 
-Le nombre de LED du ruban est une configuration en NVS (espace `luciole`, clé `leds`, 10 par défaut, 144 au plus), écrite par la page de flashage ou par la commande série `leds N`. Le courant est tenu par un limiteur par image : si l'image demande plus que `strip_peak_ma` (900 mA par défaut, estimation à `led_ma` par composante à fond), tout est atténué du même facteur. Le NanoC6 et l'AtomS3 Lite ont un fusible réarmable de 1 A sur le 5 V, et le module prend ~110 mA ; une power bank d'au moins 1 A convient. Un cœur à pleine amplitude ne tire en moyenne que 10 à 25 % de son pic, l'autonomie n'est pas le facteur limitant.
+Le nombre de LED du ruban est une configuration en NVS (espace `luciole`, clé `leds`, 10 par défaut, 144 au plus), écrite par la commande série `leds N`, que la page « Régler ma luciole » envoie. L'installation par le site n'écrit pas la NVS : une mise à jour garde le nombre de LED, le nom et les réglages. Le courant est tenu par un limiteur par image : si l'image demande plus que `strip_peak_ma` (900 mA par défaut, estimation à `led_ma` par composante à fond), tout est atténué du même facteur. Le NanoC6 a un fusible réarmable de 1 A sur le 5 V, et le module prend ~110 mA ; une power bank d'au moins 1 A convient. Un cœur à pleine amplitude ne tire en moyenne que 10 à 25 % de son pic, l'autonomie n'est pas le facteur limitant.
 
-Les réglages (couleur, arc-en-ciel, cœur, onde, débit de balises, plafond et courant du ruban : 15 paramètres) sont des variables modifiées en direct par la console et enregistrées en NVS sous leur nom de clé ; les valeurs par défaut restent celles de `luciole.h`. Page web de mise au point : https://lucioles.limn-labs.xyz/luciole/.
+Les réglages (couleur, arc-en-ciel, cœur, onde, débit de balises, plafond et courant du ruban : 13 paramètres) sont des variables modifiées en direct par la console et enregistrées en NVS sous leur nom de clé ; les valeurs par défaut restent celles de `luciole.h`. La page https://lucioles.limn-labs.xyz/luciole/ ne règle que la luminosité (`strip_max`) ; les autres se règlent par la console.
 
 Console série (USB, 115200 bauds), une commande par ligne, réponses en JSON sur une ligne :
 
@@ -29,8 +29,8 @@ status               état complet : ensemble/seule, teinte, foule, bouton prêt
 stream 500 | off     même état toutes les 500 ms (100 au moins)
 log off | on         coupe ou rétablit le journal humain (utile pendant un flux)
 leds [N]             nombre de LED ; avec N : enregistre et redémarre (refusé sur la carte v0, dont la rangée est soudée)
-name [surnom]        surnom (7 caractères), enregistré et diffusé dans la balise (champ ajouté en fin, ignoré par les anciennes)
-test off|white|black|chase|px N   mode test du ruban (non persistant)
+name [surnom]        surnom (7 caractères, ASCII, sans guillemet), enregistré et diffusé dans la balise (champ ajouté en fin, ignoré par les anciennes) ; « name - » l'efface
+test white | off     essai du ruban : tout en blanc (non persistant, s'arrête seul après deux minutes)
 onde                 lance une onde
 clic                 un appui court sur le bouton : une onde, ou mon vote si la scène en est un
 scene                la scène en cours et son décompte
@@ -41,6 +41,30 @@ restart, help
 ```
 
 Pendant un flux (`stream`), chaque événement d'onde sort aussi en JSON : `{"ev":"emit|heard|play|relay|skip|late","origin","id","hop","rssi","copies"}`. L'état comporte le surnom, le courant estimé du ruban (`ma`, après limiteur, et `limiter`, le facteur appliqué), `ready` (bouton armé) et, par voisine, le dernier écart de phase retenu (`ph`, ms).
+
+## Console USB muette après un branchement
+
+Sur l'ESP32-C6, il arrive qu'après un branchement la console USB ne sorte plus un octet alors qu'elle reçoit encore ses commandes. C'est un défaut ouvert du pilote d'ESP-IDF ([esp-idf #17432](https://github.com/espressif/esp-idf/issues/17432)), vu ici le 20 novembre et les 8 et 10 décembre 2026.
+
+Mesure du 10 décembre sur un NanoC6 muet (8.2.0), par JTAG, sans le redémarrer. Le tampon d'émission était occupé (`EP1_CONF` = 0x0), l'interruption « tampon vide » armée (`INT_ENA` = 0xc) mais jamais levée (`INT_RAW` = 0xb303), et l'hôte envoyait bien ses trames. Une écriture de `WR_DONE` (1 dans `0x6000F004`) a fait sortir tout le journal en attente, lignes de démarrage en tête, et la console a répondu de nouveau. Ne pas lire `0x6000F000` pendant une telle mesure : cela consomme un octet reçu.
+
+Depuis 8.2.1, `usb_tx_guard` (`main.c`) fait ce geste quand la file d'émission n'a pas fini de partir depuis une demi-seconde (`L2_USB_GUARD_US`).
+
+Essai du même jour sur un NanoC6, avec un firmware d'essai où une commande débraye la garde. Un sommeil profond de 2 s coupe l'USB de la puce : à son réveil, l'ordinateur voit un nouveau branchement.
+
+- Garde débrayée : 12 consoles muettes sur 63 réveils.
+- Garde rembrayée à l'aveugle sur dix d'entre elles : le texte est sorti 0,52 à 0,54 s plus tard les dix fois, journal de démarrage en tête.
+- Garde en service : aucune console muette sur 30 réveils.
+- `restart` envoyé à l'aveugle à deux consoles muettes : elles sont reparties toutes les deux. C'est le recours de la page du maître pour les firmwares d'avant 8.2.1.
+- Un redémarrage par les lignes série (DTR=0 puis RTS=1) ne reproduit pas le défaut : 0 sur 12.
+
+Sous Linux, la première commande envoyée après un branchement peut se perdre pour une autre raison. À l'ouverture du port, le terminal renvoie un instant à la luciole son propre journal (écho), et ces octets restent dans sa ligne de commande. Les pages redemandent d'elles-mêmes ; à la main, commencer par une ligne vide.
+
+`firmware/banc-v0` n'a pas la garde.
+
+## Chien de garde
+
+Tout passe par une seule boucle : le rendu, la radio, le bouton et, sur la carte v0, la surveillance de la batterie. Depuis 8.2.1 cette boucle est surveillée (`esp_task_wdt_add` dans `luciole_task`, `CONFIG_ESP_TASK_WDT_PANIC=y`). Si elle reste bloquée 5 s, la puce redémarre au lieu de rester figée. Essayé sur un NanoC6 avec une commande provisoire qui bouclait sans fin : redémarrage 5 s plus tard, console de nouveau lisible.
 
 ## Scènes (firmware 8)
 
@@ -71,7 +95,7 @@ Deux états et une horloge partagée. Rien d'autre n'est affiché, parce que rie
 
 - Seule : arc-en-ciel linéaire sur toute la longueur, qui défile de gauche à droite (`L2_RAINBOW_FLOW` tours/s), luminosité fixe `L2_RAINBOW_B`. Rien ne bat.
 - Ensemble : dès qu'une voisine est entendue régulièrement (on reçoit plus de `L2_NEAR_ENTER` = 70 % de ses balises, et elle cesse de compter sous `L2_NEAR_LEAVE` = 25 % seulement, depuis 8.0.0 : entrer est strict, sortir est lent, sinon deux lucioles qui perdent une balise sur cinq retombaient en arc-en-ciel plusieurs fois par heure ; le taux est une moyenne glissante sur le compteur de la balise, chaque numéro sauté étant une balise perdue, et une voisine à côté devient régulière en 8 balises environ, soit 4 s en petit groupe ; depuis 7.2.0, plus de seuil de signal : le RSSI varie de 10 dB d'un instant à l'autre, et au bord de la portée une balise sur dix passe, ce qui faisait clignoter l'état au rythme des balises d'une luciole lointaine), le ruban garde son arc-en-ciel qui défile, et sa luminosité bat le cœur du groupe : `L2_HEART_BPB` battements par cycle commun de 2,5 s (3 = 72 bpm), forme « lub-dub » (attaque nette, décroissance en 120 ms, deuxième coup à 60 %), repos à `L2_HEART_FLOOR`. Un nombre entier de battements par cycle garde toutes les lucioles alignées sans horloge absolue. On reste ensemble tant qu'une voisine régulière a été entendue depuis moins de 10 s (ou 2,5 intervalles de balise, en foule). Fondu d'une seconde entre les deux états.
-- Couleur quand on est ensemble, depuis 8.2.0 : le réglage `heart_rainbow` (1 par défaut). À 1, l'arc-en-ciel continue de défiler et le cœur fixe sa luminosité. À 0, le ruban prend la couleur de base, l'ambre (`L2_BASE_HUE`), comme jusqu'en 8.1.0. Entre les deux, un mélange. Le battement est commun au groupe ; le défilement reste propre à chaque luciole, qui ne sait pas où en sont les autres. Essayé le 10 décembre 2026 sur une carte v0 et un NanoC6. Une luciole restée en 8.1.0 ou avant bat en ambre dans le même groupe, au même instant.
+- Couleur quand on est ensemble : l'arc-en-ciel continue de défiler et le cœur fixe sa luminosité. Le battement est commun au groupe ; le défilement reste propre à chaque luciole. Jusqu'en 8.1.0 le ruban était ambre (`L2_BASE_HUE`) ; ce rendu, gardé comme réglage `heart_rainbow` en 8.2.0, est retiré en 8.2.1. La balise porte encore la teinte ambre et l'onde évite les couleurs voisines, pour les lucioles restées à une version plus ancienne.
 - Onde : un appui court sur le bouton fait traverser le ruban par un front blanc (`L2_WAVE_SWEEP_US`), puis la couleur de l'onde s'efface avec des paillettes (`L2_WAVE_TRAIL_US`, 4,5 s) et le rendu d'avant revient : 5 s en tout. L'onde porte une teinte tirée au hasard à plus de 60° de la couleur de base, et gagne tout le groupe (inondation, ci-dessous). Période réfractaire : tant qu'une animation dure, qu'elle vienne de moi ou d'une autre, le bouton est ignoré. Une onde entendue pendant le front (0,5 s) ne change que la couleur ; pendant la traînée, elle relance l'animation (une voisine dont l'animation finit 100 ms après la mienne doit jouer l'onde que je viens de lancer).
 - Veille : un appui long (800 ms, `L2_BUTTON_LONG_MS`) bascule la luciole seule entre éteinte et allumée (fondu de 0,5 s). Ensemble, elle bat quand même, et se rendort quand le groupe s'éloigne ; une onde reste visible en veille. Pas enregistré : allumée au démarrage. Commande `veille`, état dans `status`.
 - Balises : une par temps quand on est peu ; en foule, chacune ralentit pour que le canal reste autour de `L2_BEACON_CHANNEL_RATE` trames/s en tout. Voisines oubliées après 10 s ou 2,5 intervalles de balise. La balise annonce `density` = voisines proches et `coh` = 255 ensemble, 0 seule (une luciole 6.x la lit comme une cohésion pleine ou nulle).
@@ -89,28 +113,27 @@ Simulation du 3 novembre (1000 lucioles sur un peloton de 2 km, portée 250 m, c
 
 La taille de la foule est le nombre d'émettrices distinctes entendues sur 20 à 40 s (bitmap de hachage, `L2_CROWD_BITS`). Une balise reçue suffit à compter : l'estimation ne s'effondre pas quand les collisions montent, contrairement à un débit entendu. Intervalle = max(un temps, foule / `L2_BEACON_CHANNEL_RATE`), plafonné à 30 s. À 1000 unités à portée : une balise toutes les 17 s par unité, voisines gardées 67 s.
 
-Réglages dans `main/luciole.h`. Ruban derrière `L2_STRIP_ENABLED`, arc-en-ciel de test derrière `L2_STRIP_TEST`, bouton derrière `L2_BUTTON_ENABLED`. Anciennes versions : historique git.
+Réglages dans `main/luciole.h`. Anciennes versions : historique git.
 
 ## Compiler et flasher
 
 ```bash
-./flash.sh                 # une seule luciole branchée (NanoC6, AtomS3 Lite ou carte v0) : port détecté
+./flash.sh                 # une seule luciole branchée (NanoC6 ou carte v0) : port détecté
 ./flash.sh /dev/ttyACM1    # port explicite
 ./flash.sh --all --no-build --watch 30
 ```
 
 Le script arrête le conteneur `limn-adopt-bridge` pendant le flash (il tient les ports série) et le relance ensuite. Ne jamais toucher `/dev/ttyACM0` (dongle Zigbee).
 
-À la main, et pour l'AtomS3 Lite (dossier de build séparé, `sdkconfig.defaults.<cible>` ajoute la taille de flash) :
+À la main :
 
 ```bash
 source ~/esp/esp-idf-v5.5/export.sh
 idf.py set-target esp32c6 build
 idf.py -p /dev/ttyACM1 flash monitor
-idf.py -B build-esp32s3 -D SDKCONFIG=build-esp32s3/sdkconfig set-target esp32s3 build
 ```
 
-Table de partitions `partitions.csv` : NVS à 0x9000 (la page de flashage y écrit la configuration), application de 3 Mo à 0x10000.
+Table de partitions `partitions.csv` : NVS à 0x9000 (nombre de LED, nom, réglages), application de 3 Mo à 0x10000.
 
 ## Carte Luciole v0
 

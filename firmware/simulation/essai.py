@@ -18,17 +18,19 @@ Ce que le banc ne dit pas : la vraie radio (portée, brouillage du Wi-Fi), les
 pilotes d'ESP-IDF, l'USB, le courant du ruban.
 """
 import ctypes
+import json
 import os
 import random
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
 
 ICI = os.path.dirname(os.path.abspath(__file__))
 ENTETES = """freertos/FreeRTOS.h freertos/task.h freertos/queue.h esp_log.h esp_timer.h esp_random.h esp_wifi.h
-esp_now.h esp_event.h esp_netif.h esp_mac.h nvs_flash.h nvs.h esp_system.h driver/gpio.h driver/usb_serial_jtag.h
-driver/usb_serial_jtag_vfs.h led_strip.h""".split()
+esp_now.h esp_event.h esp_netif.h esp_mac.h nvs_flash.h nvs.h esp_system.h esp_task_wdt.h driver/gpio.h driver/usb_serial_jtag.h
+driver/usb_serial_jtag_vfs.h hal/usb_serial_jtag_ll.h led_strip.h""".split()
 LEDS_MAX, CASES = 144, 22
 CC_NONE, CC_500, CC_1500, CC_3000 = 0, 1, 2, 3     # ce que la source USB annonce (v0_cc_t)
 V0_LEDS, V0_LED_MA, V0_IDLE_MA = 15, 12.0, 0.6      # rangée de la carte v0 (carte_v0.h)
@@ -53,8 +55,11 @@ def compile_(tmp):
     with open(os.path.join(inc, "sdkconfig.h"), "w") as f:
         f.write("#define CONFIG_IDF_TARGET_ESP32C6 1\n")
     so = os.path.join(tmp, "luciole.so")
+    # -fsanitize : un index hors bornes, un flottant qui ne tient pas dans un entier ou un débordement
+    # arrête le banc sur-le-champ, avec la ligne de main.c en cause.
     subprocess.run(["gcc", "-std=gnu17", "-O1", "-g", "-shared", "-fPIC", "-Wall", "-Wextra", "-Wshadow",
-                    "-Wno-unused-parameter", "-Wno-unused-function", "-I", inc, "-I", ICI,
+                    "-Wno-unused-parameter", "-Wno-unused-function",
+                    "-fsanitize=undefined,float-cast-overflow", "-fno-sanitize-recover=all", "-I", inc, "-I", ICI,
                     os.path.join(ICI, "sim.c"), "-lm", "-o", so], check=True)
     return so
 
@@ -95,6 +100,21 @@ class Luciole:
     def sortie(self):
         self.lib.sim_out(self.tampon, len(self.tampon))
         return self.tampon.value.decode("utf-8", "replace")
+
+    def recoit(self, mac, trame, t):
+        """Une trame arrive par la radio, telle quelle : pour les trames qu'aucune luciole n'émettrait."""
+        self.lib.sim_rx(bytes(mac), -60, bytes(trame), len(trame), t)
+
+    def status(self, monde):
+        """L'état que donne la console, lu comme le lisent les pages : None si la ligne n'est pas du JSON."""
+        self.sortie()
+        self.cmd("status")
+        monde.pas()
+        lignes = [x for x in self.sortie().splitlines() if x.startswith('{"t"')]
+        try:
+            return json.loads(lignes[-1]) if lignes else None
+        except ValueError:
+            return None
 
     def etat(self):
         e = Etat()
@@ -228,20 +248,16 @@ def essai_ensemble(F):
 
 def essai_onde(F):
     m = F(5, pertes=0.10)
-    for a in m.l:
-        a.cmd("set heart_rainbow 0")        # l'ambre : une couleur que l'on sait reconnaître après l'onde
     m.tourne(15)
     m.l[0].cmd("clic")
     d = m.tourne(2, jusqua=lambda: all(a.etat().playing for a in m.l))
     fin = m.tourne(8, jusqua=lambda: not any(a.etat().playing for a in m.l))
-    m.tourne(0.3)
-    ambre = all(p[0] >= p[1] > p[2] or (p[0] == p[1] == p[2] == 0) or p[2] == 0 for a in m.l for p in [tuple(a.etat().px[4])])
     return [("onde : jouée par toutes après", d is not None and d <= 0.6, "%s s" % d),
-            ("onde : toutes revenues à l'ambre après (réglage heart_rainbow à 0)", fin is not None and 4.5 <= (d or 0) + fin <= 5.5 and ambre, "%.1f s" % ((d or 0) + (fin or 99)))]
+            ("onde : finie pour toutes après (le retour de l'arc-en-ciel est vu par l'essai « arcenciel »)", fin is not None and 4.5 <= (d or 0) + fin <= 5.5, "%.1f s" % ((d or 0) + (fin or 99)))]
 
 
 def essai_arcenciel(F):
-    """Ensemble, l'arc-en-ciel continue et c'est le cœur qui fixe la luminosité ; réglage heart_rainbow à 0 : l'ambre."""
+    """Ensemble, l'arc-en-ciel continue et c'est le cœur qui fixe la luminosité."""
     m = F(3, pertes=0.05)
     m.tourne(15)
 
@@ -269,12 +285,6 @@ def essai_arcenciel(F):
     fin = m.tourne(8, jusqua=lambda: not any(a.etat().playing for a in m.l))
     lum, dom = releve(2.5)
     out.append(("… et l'arc-en-ciel revient après une onde", fin is not None and all(d == {0, 1, 2} for d in dom), "onde finie : %s" % (fin is not None)))
-    for a in m.l:
-        a.cmd("set heart_rainbow 0")
-    m.tourne(1)
-    lum, dom = releve(2.5)
-    creux = [min(l) / max(l) for l in lum]
-    out.append(("réglage à 0 : tout le ruban est ambre, et il bat", all(d == {0} for d in dom) and all(c < 0.34 for c in creux), "couleurs dominantes %s" % [sorted(d) for d in dom]))
     return out
 
 
@@ -484,7 +494,96 @@ def essai_v0(F):
     return out
 
 
-ESSAIS = {"v0": essai_v0, "ensemble": essai_ensemble, "onde": essai_onde, "arcenciel": essai_arcenciel, "equipes": essai_equipes, "vote": essai_vote,
+def balise(seq, nom=b"", scene=bytes(8), vote=0, version=0, phase=0):
+    """Une balise du firmware 8 : 16 octets du contrat v1, le nom, la scène, le vote."""
+    return b"L2" + bytes([1, 0, 0, 21, 255, 0]) + struct.pack("<II", phase, seq) + nom.ljust(8, b"\0")[:8] + scene + bytes([vote, version])
+
+
+def essai_hostile(F):
+    """Ce qui vient de la radio ou de la console n'est pas sûr : rien ne doit casser l'état que lisent les pages."""
+    out = []
+    m = F(2, pertes=0.0)
+    a = m.l[0]
+    m.tourne(6)
+    intrus = bytes([0x02, 0, 9, 9, 9, 9])
+    # Un nom fait de guillemets, de barres obliques inverses et d'octets hors ASCII, assez régulier pour entrer en table.
+    for k in range(12):
+        a.recoit(intrus, balise(k, nom=b'a"\\\xff\n\x01b'), m.t)
+        m.tourne(0.5)
+    e = a.status(m)
+    noms = [n["name"] for n in e["nb"]] if e else None
+    out.append(("nom de voisine hostile : la ligne d'état reste du JSON, nom nettoyé", e is not None and "ab" in noms, "noms %s" % noms))
+    # Champs extrêmes : phase et numéros au maximum, scène de type inconnu, vote hors bornes.
+    scene_jauge = bytes([3, 255]) + struct.pack("<HH", 7, 7) + bytes([0, 1])
+    for k in range(4):
+        a.recoit(intrus, balise(0xFFFFFFFF - k, scene=bytes([200, 255, 255, 255, 255, 255, 255, 1]), vote=255, version=255, phase=0xFFFFFFFF), m.t)
+        a.recoit(intrus, balise(k, scene=scene_jauge, vote=255, version=200 + k), m.t)
+        m.tourne(0.3)
+    a.cmd("clic")
+    m.tourne(1)
+    e = a.status(m)
+    out.append(("champs au maximum, scène inconnue, vote hors bornes : elle tourne encore", e is not None and e["scene"]["type"] == 3, "scène %s" % (e and e["scene"]["type"])))
+    # Trames tirées au hasard, des trois types, de toutes longueurs, dans une scène de vote.
+    rnd = random.Random(7)
+    for k in range(6000):
+        n = rnd.randrange(4, 251)
+        trame = b"L2" + bytes([rnd.choice([1, 1, 1, 0, 2, 255]), rnd.choice([0, 2, 4, 4, 1, 9])]) + bytes(rnd.randrange(256) for _ in range(n - 4))
+        a.recoit(bytes([2, 0] + [rnd.randrange(256) for _ in range(4)]), trame, m.t)
+        if k % 40 == 0:
+            a.cmd(rnd.choice(["clic", "scene", "status", "onde"]))
+        m.pas()
+    m.tourne(3)
+    e = a.status(m)
+    out.append(("6 000 trames au hasard : elle tourne encore, état lisible", e is not None, "voisines %s" % (e and len(e["nb"]))))
+    # Console.
+    m = F(1)
+    a = m.l[0]
+    m.tourne(1)
+    a.cmd("set heart_floor nan")
+    a.cmd("set rainbow_b inf")
+    m.tourne(0.5)
+    refus = a.sortie().count("hors limites")
+    e = a.status(m)
+    out.append(("« set » avec nan ou inf : refusé, l'état reste du JSON", refus == 2 and e is not None, "%d refus" % refus))
+    # L'essai du ruban n'a plus qu'un mode : ce qui n'est pas « white » l'arrête.
+    a.cmd("test white")
+    m.tourne(0.2)
+    blanc = all(tuple(p) == tuple(a.etat().px[0]) and p[0] == p[1] == p[2] > 0 for p in a.etat().px[:a.etat().leds])
+    a.cmd("test chase")
+    m.tourne(0.2)
+    e = a.status(m)
+    out.append(("essai du ruban : « white » allume tout en blanc, tout autre mot l'arrête", blanc and e is not None and e["test"] == 0, "test %s" % (e and e["test"])))
+    a.cmd("x" * 64 + "leds 99")             # le tampon de la console fait 64 octets
+    m.tourne(0.5)
+    s = a.sortie()
+    out.append(("ligne trop longue : jetée en entier, sa fin n'est pas une commande", "enregistre" not in s, "« leds 99 » %s" % ("exécuté" if "enregistre" in s else "ignoré")))
+    a.cmd('name Zo"e\\')
+    e = a.status(m)
+    a.cmd("name -")
+    e2 = a.status(m)
+    out.append(("nom : guillemet et barre inverse retirés ; « name - » l'efface", e is not None and e["name"] == "Zoe" and e2 is not None and e2["name"] == "", "%r puis %r" % (e and e["name"], e2 and e2["name"])))
+    # Console USB : file d'émission qui ne part plus (le firmware ne voit que cela, pas sa cause).
+    a.lib.sim_usb(0)
+    m.tourne(2)
+    calme = a.lib.sim_usb(1)
+    m.tourne(0.4)
+    tot = a.lib.sim_usb(1)
+    m.tourne(2.1)
+    relances = a.lib.sim_usb(0) - tot
+    m.tourne(2)
+    apres = a.lib.sim_usb(0) - tot - relances
+    out.append(("console USB bloquée : tampon relancé toutes les demi-secondes, rien quand tout part",
+                calme == 0 and tot == 0 and relances == 4 and apres == 0, "%d avant, %d en 2,1 s de blocage, %d après" % (tot, relances, apres)))
+    a.cmd("test white")
+    m.tourne(100)
+    blanc = a.etat().px[3][0] == a.etat().px[3][2] > 0
+    m.tourne(25)
+    e = a.status(m)
+    out.append(("mode test : s'arrête seul après deux minutes", blanc and e is not None and e["test"] == 0, "test %s" % (e and e["test"])))
+    return out
+
+
+ESSAIS = {"hostile": essai_hostile, "v0": essai_v0, "ensemble": essai_ensemble, "onde": essai_onde, "arcenciel": essai_arcenciel, "equipes": essai_equipes, "vote": essai_vote,
           "jauge": essai_jauge, "ligne": essai_ligne, "salle": essai_salle, "maitre": essai_maitre}
 
 

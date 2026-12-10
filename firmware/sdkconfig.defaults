@@ -1,14 +1,17 @@
-# Luciole² — réglages communs à toutes les cartes. Le spécifique est dans sdkconfig.defaults.<cible>.
+# Luciole² — réglages communs aux deux cartes (ESP32-C6). La taille de la flash est dans sdkconfig.defaults.esp32c6.
 
-# Console sur l'USB-Serial/JTAG natif (NanoC6, AtomS3 Lite : pas de pont UART).
+# Console sur l'USB-Serial/JTAG natif (pas de pont UART sur ces cartes).
 CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y
 
 # Pas de Wi-Fi station ni d'identifiants à stocker ; la NVS ne sert qu'à notre configuration.
 CONFIG_ESP_WIFI_NVS_ENABLED=n
 
+# Chien de garde des tâches : une boucle bloquée plus de 5 s redémarre la puce au lieu de la laisser figée.
+CONFIG_ESP_TASK_WDT_PANIC=y
+
 # Tick FreeRTOS à 1 kHz : la boucle de rendu tourne toutes les 10 ms.
 CONFIG_FREERTOS_HZ=1000
 
-# Table de partitions : application de 3 Mo, NVS à 0x9000 (le flashage web y écrit la configuration).
+# Table de partitions : application de 3 Mo, NVS à 0x9000 (nombre de LED, nom, réglages).
 CONFIG_PARTITION_TABLE_CUSTOM=y
 CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"

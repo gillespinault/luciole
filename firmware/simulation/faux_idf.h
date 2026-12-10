@@ -101,6 +101,11 @@ int gpio_get_level(int gpio);
 typedef struct { uint32_t tx_buffer_size, rx_buffer_size; } usb_serial_jtag_driver_config_t;
 esp_err_t usb_serial_jtag_driver_install(usb_serial_jtag_driver_config_t *c);
 void usb_serial_jtag_vfs_use_driver(void);
+#define ESP_ERR_TIMEOUT 0x107
+esp_err_t usb_serial_jtag_wait_tx_done(TickType_t ticks);
+void usb_serial_jtag_ll_txfifo_flush(void);
+esp_err_t esp_task_wdt_add(void *task);
+esp_err_t esp_task_wdt_reset(void);
 typedef struct sim_strip *led_strip_handle_t;
 enum { RMT_CLK_SRC_DEFAULT, LED_MODEL_WS2812, LED_MODEL_SK6812, LED_MODEL_CUSTOM, LED_STRIP_COLOR_COMPONENT_FMT_GRB };
 typedef struct { int clk_src; uint32_t resolution_hz; } led_strip_rmt_config_t;

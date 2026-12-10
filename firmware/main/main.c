@@ -1,11 +1,11 @@
 /*
  * Luciole² — firmware 8 : seule, arc-en-ciel ; ensemble, l'arc-en-ciel
- * continue et bat le cœur du groupe (ou l'ambre qui bat, réglage
- * heart_rainbow à 0) ; appui, onde inondée qui colore un moment. En plus, des scènes
- * lancées par une luciole maître reliée en USB : équipes de couleurs, vote,
- * jauge (luciole.h). Contrat radio v1, nombre de LED en configuration. Trois
- * cartes : M5NanoC6, M5AtomS3 Lite, et la carte Luciole v0, reconnue au
- * démarrage et alimentée selon ses règles (carte.h).
+ * continue et bat le cœur du groupe ; appui, onde inondée qui colore un
+ * moment. En plus, des scènes lancées par une luciole maître reliée en USB :
+ * équipes de couleurs, vote, jauge (luciole.h). Contrat radio v1, nombre de
+ * LED en configuration. Deux cartes, une seule puce (ESP32-C6) : le M5NanoC6
+ * et la carte Luciole v0, reconnue au démarrage et alimentée selon ses règles
+ * (carte.h).
  * Règles locales uniquement : aucune unité n'est configurée ni appairée, tout
  * se découvre en écoutant. Le protocole transporte phase, densité, teinte,
  * ensemble/seule, ondes, scène et votes ; chaque kit les rend avec son matériel.
@@ -34,9 +34,11 @@
 #include "nvs_flash.h"
 #include "nvs.h"
 #include "esp_system.h"
+#include "esp_task_wdt.h"
 #include "driver/gpio.h"
 #include "driver/usb_serial_jtag.h"
 #include "driver/usb_serial_jtag_vfs.h"
+#include "hal/usb_serial_jtag_ll.h"
 #include "led_strip.h"
 #include "luciole.h"
 #include "carte.h"
@@ -113,8 +115,8 @@ static int      s_leds = L2_STRIP_LEDS_DEFAULT;   /* configuration NVS */
 static char     s_nick[L2_NAME_LEN] = "";         /* surnom (NVS), diffusé dans la balise */
 static int      s_est_ma = 0;                     /* courant estimé du ruban, mA, après limiteur */
 static float    s_limiter = 1;                    /* dernier facteur du limiteur de courant (1 = pas de réduction) */
-static int      s_test = 0;                       /* mode test du ruban : 0 off, 1 blanc, 2 noir, 3 pixel, 4 chenille */
-static int      s_test_px = 0;
+static int      s_test = 0;                       /* essai du ruban : 1 = tout en blanc, pour compter les LED et voir celles qui manquent */
+static int64_t  s_test_until = 0;                 /* le mode test s'arrête seul : un câble retiré ne laisse pas le ruban en blanc */
 static bool     s_veille = false;        /* appui long : éteinte quand seule */
 static float    s_awake_f = 1;           /* 1 éveillée .. 0 en veille, fondu */
 static bool     s_stream_on = false;              /* flux JSON périodique sur la console */
@@ -131,7 +133,6 @@ static int      s_crowd_cur = 0;
 static int64_t  s_crowd_window = 0;
 static int      s_crowd = 0;
 
-static float s_hue = 0;
 static bool  s_together = false;         /* au moins une voisine régulière */
 static float s_together_f = 0;           /* fondu seule (0) ↔ ensemble (1) */
 static int   s_near_count = 0;           /* voisines régulières, diffusé dans la balise */
@@ -163,7 +164,7 @@ static int      s_table_count = 0;       /* voisines en table */
 /* Les valeurs par défaut sont celles de luciole.h ; les macros du code   */
 /* sont redirigées vers ces champs juste après la table.                  */
 typedef struct {
-    float base_hue, rainbow_b, rainbow_flow, heart_bpb, heart_floor, heart_rainbow;
+    float rainbow_b, rainbow_flow, heart_bpb, heart_floor;
     float wave_sweep, wave_trail, wave_jitter, wave_suppress, wave_relay_min;
     float beacon_rate, strip_max, strip_peak_ma, led_ma;
 } l2_params_t;
@@ -172,12 +173,10 @@ typedef struct { const char *key; size_t off; float def, min, max; const char *d
 
 #define PD(field, def, min, max, desc) { #field, offsetof(l2_params_t, field), def, min, max, desc }
 static const l2_param_desc_t PARAMS[] = {
-    PD(base_hue,       L2_BASE_HUE,                 0,    360,   "deg : couleur de base (30 = ambre)"),
     PD(rainbow_b,      L2_RAINBOW_B,                0,    1,     "0..1 : luminosite de l'arc-en-ciel (seule)"),
     PD(rainbow_flow,   L2_RAINBOW_FLOW,             -2,   2,     "tours/s : defilement de l'arc-en-ciel"),
     PD(heart_bpb,      L2_HEART_BPB,                1,    6,     "battements par cycle de 2,5 s (3 = 72 bpm)"),
     PD(heart_floor,    L2_HEART_FLOOR,              0,    1,     "0..1 : luminosite au repos entre deux battements"),
-    PD(heart_rainbow,  L2_HEART_RAINBOW,            0,    1,     "0..1 : ensemble, 0 = couleur de base, 1 = arc-en-ciel qui bat"),
     PD(wave_sweep,     L2_WAVE_SWEEP_US / 1000,     50,   5000,  "ms : traversee du ruban"),
     PD(wave_trail,     L2_WAVE_TRAIL_US / 1000,     0,    20000, "ms : trainee, la couleur de l'onde s'efface (traversee + trainee = periode refractaire)"),
     PD(wave_jitter,    L2_WAVE_JITTER_US / 1000,    0,    5000,  "ms : rediffusion dans 0..jitter apres la premiere copie"),
@@ -193,12 +192,10 @@ static l2_params_t P;
 static inline float *param_ptr(const l2_param_desc_t *d) { return (float *)((char *)&P + d->off); }
 
 /* Le corps du code garde les noms de luciole.h : on les redirige. */
-#undef L2_BASE_HUE
 #undef L2_RAINBOW_B
 #undef L2_RAINBOW_FLOW
 #undef L2_HEART_BPB
 #undef L2_HEART_FLOOR
-#undef L2_HEART_RAINBOW
 #undef L2_WAVE_SWEEP_US
 #undef L2_WAVE_TRAIL_US
 #undef L2_WAVE_JITTER_US
@@ -208,12 +205,10 @@ static inline float *param_ptr(const l2_param_desc_t *d) { return (float *)((cha
 #undef L2_STRIP_MAX_BRIGHTNESS
 #undef L2_STRIP_PEAK_MA
 #undef L2_LED_MA
-#define L2_BASE_HUE           P.base_hue
 #define L2_RAINBOW_B          P.rainbow_b
 #define L2_RAINBOW_FLOW       P.rainbow_flow
 #define L2_HEART_BPB          ((int)(P.heart_bpb + 0.5f))
 #define L2_HEART_FLOOR        P.heart_floor
-#define L2_HEART_RAINBOW      P.heart_rainbow
 #define L2_WAVE_SWEEP_US      ((int64_t)(P.wave_sweep * 1000))
 #define L2_WAVE_TRAIL_US      ((int64_t)(P.wave_trail * 1000))
 #define L2_WAVE_JITTER_US     ((int64_t)(P.wave_jitter * 1000))
@@ -250,6 +245,17 @@ static inline uint64_t gpio_bit(int g) { return g >= 0 ? 1ULL << g : 0; }   /* -
 static inline uint32_t mac_id(const uint8_t *mac) { return ((uint32_t)mac[2] << 24) | ((uint32_t)mac[3] << 16) | ((uint32_t)mac[4] << 8) | mac[5]; }
 static uint32_t mix32(uint32_t h) { h ^= h >> 16; h *= 0x85ebca6bu; h ^= h >> 13; h *= 0xc2b2ae35u; h ^= h >> 16; return h; }
 static uint32_t id_hash(uint32_t id, uint16_t seed) { return mix32(id ^ mix32(0x9e3779b9u * (seed + 1u))); }
+
+/* Un nom ne garde que de l'ASCII imprimable, sans guillemet ni barre oblique
+ * inverse : il sort tel quel dans le JSON de la console, et celui d'une
+ * voisine vient de la radio. Un guillemet y casserait la ligne d'état, que
+ * les pages prendraient pour le silence d'une luciole figée. */
+static void name_clean(char *s)
+{
+    char *o = s;
+    for (; *s; s++) if (*s >= 0x20 && *s < 0x7f && *s != '"' && *s != '\\') *o++ = *s;
+    *o = 0;
+}
 
 static void hue_to_rgb(float h, float rgb[3])
 {
@@ -394,6 +400,7 @@ static void handle_beacon(const l2_rx_t *rx)
     n->last_seen_us = rx->rx_us;
     n->hue = b->hue; n->coh = b->coh;
     memcpy(n->name, b->name, L2_NAME_LEN); n->name[L2_NAME_LEN - 1] = 0;    /* absent d'une balise courte : zéros */
+    name_clean(n->name);
 
     int64_t theirs = (int64_t)b->phase_us + L2_LINK_LATENCY_US;
     int64_t raw = wrap_half(theirs - phase_at(rx->rx_us));
@@ -802,6 +809,7 @@ static void button_short(int64_t now)
         break;
     case L2_SCENE_GAUGE: {
         int steps = gauge_steps(), level = s_my_vote ? s_my_vote - 1 : 0;
+        if (level > steps) level = steps;       /* ma valeur peut m'être rendue par le groupe : elle vient de la radio */
         if (level >= steps) s_gauge_dir = -1; else if (level <= 0) s_gauge_dir = 1;
         level += s_gauge_dir;
         vote_set((uint8_t)(level + 1));
@@ -838,7 +846,6 @@ static void regulate(float dt, int64_t now)
     if (together != s_together) { s_together = together; ESP_LOGI(TAG, "%s (%d voisine%s reguliere%s)", together ? "ensemble" : "seule", near, near > 1 ? "s" : "", near > 1 ? "s" : ""); }
     s_together_f += (dt / L2_TOGETHER_FADE_S) * ((together ? 1.0f : 0.0f) - s_together_f);
     s_together_f = clamp01(s_together_f);
-    s_hue = norm_deg(L2_BASE_HUE);
     /* La scène vieillit tant que le maître ne se fait pas entendre. */
     if (S.known && !S.master && S.age_s < 1e6f) S.age_s += dt;
     s_rainbow_pos = fmodf(s_rainbow_pos + L2_RAINBOW_FLOW * dt, 1.0f);
@@ -868,7 +875,7 @@ static void send_beacon(int64_t now)
 {
     l2_beacon_t b = {
         .hdr = {{'L', '2'}, L2_PROTO_VERSION, L2_MSG_BEACON},
-        .density = (uint8_t)(s_near_count > 255 ? 255 : s_near_count), .hue = (uint8_t)(s_hue * 255.0f / 360.0f), .coh = s_together ? 255 : 0,
+        .density = (uint8_t)(s_near_count > 255 ? 255 : s_near_count), .hue = (uint8_t)(L2_BASE_HUE * 255.0f / 360.0f), .coh = s_together ? 255 : 0,
         .phase_us = (uint32_t)phase_at(now), .seq = s_seq++,
     };
     memcpy(b.name, s_nick, L2_NAME_LEN);
@@ -895,6 +902,7 @@ static void config_load(void)
         size_t nl = sizeof(s_nick);
         if (nvs_get_str(h, L2_NVS_KEY_NAME, s_nick, &nl) != ESP_OK) s_nick[0] = 0;
         s_nick[L2_NAME_LEN - 1] = 0;
+        name_clean(s_nick);
         for (size_t i = 0; i < N_PARAMS; i++) {
             uint32_t bits; float f;
             if (nvs_get_u32(h, PARAMS[i].key, &bits) == ESP_OK) {
@@ -969,8 +977,8 @@ static void bat_print(void)
 /* État complet en une ligne JSON (commande « status » et flux « stream »). */
 static void status_print(int64_t now)
 {
-    printf("{\"t\":%lld,\"mac\":\"%s\",\"name\":\"%s\",\"fw\":\"%s\",\"board\":\"%s\",\"leds\":%d,\"strip_max\":%d,\"ma\":%d,\"limiter\":%.2f,\"test\":%d,\"hue\":%.1f,\"together\":%s,\"together_f\":%.3f,\"near\":%d,\"heart_bpb\":%d,\"crowd\":%d,\"heard\":%.1f,\"interval\":%.2f,\"offset_ms\":%lld,\"phase\":%.3f,\"playing\":%s,\"ready\":%s,\"veille\":%s,\"nb\":[",
-           (long long)(now / 1000), s_name, s_nick, L2_FW_VERSION, s_carte->name, s_leds, L2_STRIP_MAX_BRIGHTNESS, s_est_ma, s_limiter, s_test, s_hue,
+    printf("{\"t\":%lld,\"mac\":\"%s\",\"name\":\"%s\",\"fw\":\"%s\",\"board\":\"%s\",\"leds\":%d,\"strip_max\":%d,\"ma\":%d,\"limiter\":%.2f,\"test\":%d,\"together\":%s,\"together_f\":%.3f,\"near\":%d,\"heart_bpb\":%d,\"crowd\":%d,\"heard\":%.1f,\"interval\":%.2f,\"offset_ms\":%lld,\"phase\":%.3f,\"playing\":%s,\"ready\":%s,\"veille\":%s,\"nb\":[",
+           (long long)(now / 1000), s_name, s_nick, L2_FW_VERSION, s_carte->name, s_leds, L2_STRIP_MAX_BRIGHTNESS, s_est_ma, s_limiter, s_test,
            s_together ? "true" : "false", s_together_f, s_near_count, L2_HEART_BPB, s_crowd, s_heard_rate,
            beacon_interval_us() / 1000000.0f, (long long)(s_offset_us / 1000), phase_at(now) / (float)L2_BAR_US,
            animating() ? "true" : "false", animating() ? "false" : "true", s_veille ? "true" : "false");
@@ -1004,7 +1012,7 @@ static bool config_save_leds(int leds)
  * de stdin dans la boucle de rendu. */
 static void console_help(void)
 {
-    printf("commandes : get [cle] | set cle valeur | reset [cle] | status | stream on|off|ms | log on|off | leds [N] | name [surnom] | test off|white|black|chase|px N | onde | clic | veille [on|off|toggle] | scene [normale | equipes N | vote | jauge [N] | maitre] | carte | version | restart | help\n");
+    printf("commandes : get [cle] | set cle valeur | reset [cle] | status | stream on|off|ms | log on|off | leds [N] | name [surnom] | test white|off | onde | clic | veille [on|off|toggle] | scene [normale | equipes N | vote | jauge [N] | maitre] | carte | version | restart | help\n");
 }
 
 static void console_exec(char *line, int64_t now)
@@ -1053,19 +1061,19 @@ static void console_exec(char *line, int64_t now)
         else if (strcmp(arg, "toggle") == 0) s_veille = !s_veille;
         printf("{\"veille\":%s}\n", s_veille ? "true" : "false");
     } else if (strncmp(line, "name", 4) == 0 && (line[4] == 0 || line[4] == ' ')) {
-        const char *arg = line + 4; while (*arg == ' ') arg++;
+        char *arg = line + 4; while (*arg == ' ') arg++;
         if (*arg) {
-            char nn[L2_NAME_LEN] = ""; int k = 0;
-            for (; *arg && k < L2_NAME_LEN - 1; arg++) if (*arg >= 0x20 && *arg < 0x7f && *arg != '"' && *arg != '\\') nn[k++] = *arg;
-            nn[k] = 0; strcpy(s_nick, nn);
+            /* « name - » efface le nom : « name » seul ne fait que le lire. */
+            char nn[L2_NAME_LEN] = "";
+            if (strcmp(arg, "-") != 0) { name_clean(arg); for (int k = 0; arg[k] && k < L2_NAME_LEN - 1; k++) nn[k] = arg[k]; }
+            memcpy(s_nick, nn, sizeof(s_nick));     /* complété de zéros : c'est ce qui part dans la balise */
             printf("{\"ok\":%s,\"name\":\"%s\"}\n", nick_store(nn) ? "true" : "false", s_nick);
         } else printf("{\"name\":\"%s\",\"mac\":\"%s\"}\n", s_nick, s_name);
     } else if (strncmp(line, "test", 4) == 0 && (line[4] == 0 || line[4] == ' ')) {
         const char *arg = line + 4; while (*arg == ' ') arg++;
-        if (strcmp(arg, "white") == 0) s_test = 1; else if (strcmp(arg, "black") == 0) s_test = 2;
-        else if (strncmp(arg, "px", 2) == 0) { s_test = 3; s_test_px = atoi(arg + 2); }
-        else if (strcmp(arg, "chase") == 0) s_test = 4; else s_test = 0;
-        printf("{\"test\":%d,\"px\":%d}\n", s_test, s_test_px);
+        s_test = strcmp(arg, "white") == 0;
+        s_test_until = now + L2_TEST_MAX_US;
+        printf("{\"test\":%d}\n", s_test);
     } else if (strcmp(line, "get") == 0) {
         printf("["); for (size_t i = 0; i < N_PARAMS; i++) { if (i) printf(","); param_print(&PARAMS[i]); } printf("]\n");
     } else if (strncmp(line, "get ", 4) == 0) {
@@ -1077,7 +1085,8 @@ static void console_exec(char *line, int64_t now)
         if (sscanf(line + 4, "%23s %f", key, &v) != 2) { printf("{\"err\":\"usage : set cle valeur\"}\n"); return; }
         const l2_param_desc_t *d = param_find(key);
         if (!d) { printf("{\"err\":\"cle inconnue\"}\n"); return; }
-        if (v < d->min || v > d->max) { printf("{\"err\":\"hors limites\",\"min\":%g,\"max\":%g}\n", d->min, d->max); return; }
+        /* Écrit ainsi, le test refuse aussi « nan », que sscanf accepte et qu'aucune comparaison n'arrête. */
+        if (!(v >= d->min && v <= d->max)) { printf("{\"err\":\"hors limites\",\"min\":%g,\"max\":%g}\n", d->min, d->max); return; }
         *param_ptr(d) = v;
         printf("{\"ok\":%s,\"param\":", param_store(d, v) ? "true" : "false"); param_print(d); printf("}\n");
     } else if (strcmp(line, "reset") == 0) {
@@ -1114,14 +1123,32 @@ static void console_exec(char *line, int64_t now)
     }
 }
 
+/* Garde de la console USB. Sur ces puces, il arrive après un branchement que
+ * le tampon d'émission garde des octets jamais proposés à l'hôte (esp-idf
+ * #17432, ouvert en décembre 2026). Le pilote attend alors une interruption
+ * qui ne viendra pas : la console reste muette alors qu'elle reçoit encore.
+ * Quand la file d'émission n'a pas fini de partir depuis une demi-seconde, on
+ * propose de nouveau le tampon à l'hôte. Le geste est sans effet s'il n'y
+ * avait rien à débloquer (personne ne lit, ou luciole sur batterie). */
+static void usb_tx_guard(int64_t now)
+{
+    static int64_t since = -1;
+    if (usb_serial_jtag_wait_tx_done(0) == ESP_OK) { since = -1; return; }     /* tout est parti */
+    if (since < 0) { since = now; return; }
+    if (now - since < L2_USB_GUARD_US) return;
+    usb_serial_jtag_ll_txfifo_flush();
+    since = now;
+}
+
 static void console_tick(int64_t now)
 {
-    static char buf[64]; static int len = 0;
+    static char buf[64]; static int len = 0; static bool trop = false;
     char c;
     while (read(STDIN_FILENO, &c, 1) == 1) {
-        if (c == '\n') { buf[len] = 0; len = 0; console_exec(buf, now); }
+        /* Une ligne trop longue est jetée en entier : sa fin ne doit pas passer pour une commande. */
+        if (c == '\n') { buf[len] = 0; if (!trop) console_exec(buf, now); len = 0; trop = false; }
         else if (len < (int)sizeof(buf) - 1) buf[len++] = c;
-        else len = 0;
+        else trop = true;
     }
 }
 
@@ -1138,18 +1165,12 @@ static void render(int64_t now, float px[L2_STRIP_LEDS_MAX][3])
     float heart = heart_level(x);
     int st = scene_type();
     if (st == L2_SCENE_NORMAL) {
-        /* Seule : arc-en-ciel qui défile, luminosité fixe. Ensemble : le cœur
-         * fixe la luminosité ; la couleur est l'arc-en-ciel qui continue de
-         * défiler, ou l'ambre (L2_HEART_RAINBOW). Entre seule et ensemble, fondu. */
-        float solid[3]; hue_to_rgb(s_hue, solid);
-        float mix = L2_HEART_RAINBOW;
+        /* L'arc-en-ciel défile toujours. Seule : luminosité fixe. Ensemble :
+         * c'est le cœur qui la fixe. Entre les deux, fondu. */
+        float level = L2_RAINBOW_B * (1 - f) + heart * f;
         for (int p = 0; p < N; p++) {
-            float u = p / (float)N;
-            float rain[3]; hue_to_rgb(360.0f * (u - s_rainbow_pos), rain);
-            for (int k = 0; k < 3; k++) {
-                float tog = solid[k] + (rain[k] - solid[k]) * mix;
-                px[p][k] = rain[k] * L2_RAINBOW_B * (1 - f) + tog * heart * f;
-            }
+            float rain[3]; hue_to_rgb(360.0f * (p / (float)N - s_rainbow_pos), rain);
+            for (int k = 0; k < 3; k++) px[p][k] = rain[k] * level;
         }
         /* Veille : seule, le fond s'éteint ; ensemble, il bat quand même. Une onde
          * reste visible dans tous les cas : c'est un acte, pas un état. */
@@ -1211,10 +1232,7 @@ static void show(float px[L2_STRIP_LEDS_MAX][3])
     if (!lut_ok) { for (int i = 0; i < 256; i++) lut[i] = (uint8_t)(powf(i / 255.0f, L2_GAMMA) * 255 + 0.5f); lut_ok = true; }
     static uint8_t c[L2_STRIP_LEDS_MAX][3];
     float k = L2_STRIP_MAX_BRIGHTNESS / 255.0f, sum = 0;
-    if (s_test) {   /* mode test : écrase le rendu */
-        int on = s_test == 3 ? s_test_px : s_test == 4 ? (int)((esp_timer_get_time() / 400000) % s_leds) : -1;
-        for (int p = 0; p < s_leds; p++) { float v = s_test == 1 || p == on ? 1 : 0; px[p][0] = px[p][1] = px[p][2] = v; }
-    }
+    if (s_test) for (int p = 0; p < s_leds; p++) px[p][0] = px[p][1] = px[p][2] = 1;     /* essai : le blanc écrase le rendu */
     const bool v0 = s_carte->id == L2_CARTE_V0;
     for (int p = 0; p < s_leds; p++) {
         for (int i = 0; i < 3; i++) c[p][i] = lut[(int)(clamp01(px[p][i]) * 255)] * k;
@@ -1257,7 +1275,8 @@ static void show(float px[L2_STRIP_LEDS_MAX][3])
  * la simulation (firmware/simulation) déroule le même code sur l'ordinateur. */
 static int     s_last_beat = -1;
 static int64_t s_tick_off = -1, s_send_due = 0;
-static int     s_btn_low_ms = 0;
+static int64_t s_step_last = 0;            /* heure du pas précédent */
+static int64_t s_btn_since = -1;           /* bouton enfoncé depuis, -1 s'il est relâché */
 static bool    s_btn_pressed = false, s_btn_long = false;
 
 /* Carte v0 : une mesure par seconde, ses règles d'énergie, et ce qu'elles
@@ -1290,12 +1309,18 @@ static void luciole_start(void)
 {
     int64_t now = esp_timer_get_time();
     s_send_due = now + esp_random() % L2_BEAT_US;
-    s_heard_window = s_crowd_window = now;
+    s_heard_window = s_crowd_window = s_step_last = now;
 }
 
 static void luciole_step(int64_t now)
 {
-    const float dt = L2_RENDER_MS / 1000.0f;
+    /* La durée réelle depuis le pas précédent, pas celle qu'on vise : la tâche
+     * attend L2_RENDER_MS après son travail, et le rendu d'un long ruban prend
+     * plusieurs millisecondes (le C6 calcule les flottants sans unité dédiée).
+     * Fondus, défilement et âge de la scène suivent ainsi l'horloge. */
+    int64_t elapsed = now - s_step_last; s_step_last = now;
+    if (elapsed < 0) elapsed = 0; else if (elapsed > 100000) elapsed = 100000;
+    const float dt = elapsed / 1e6f;
     static float px[L2_STRIP_LEDS_MAX][3];
     {
         static l2_rx_t rx;
@@ -1308,7 +1333,9 @@ static void luciole_step(int64_t now)
         wave_tick(now);
         crowd_tick(now);
         console_tick(now);
+        usb_tx_guard(now);
         power_tick(now);
+        if (s_test && now >= s_test_until) s_test = 0;
         if (s_stream_on && now - s_stream_last >= s_stream_period_us) { s_stream_last = now; status_print(now); }
 
         /* Débit de balises entendu, fenêtre de 2 s (journal). */
@@ -1319,15 +1346,16 @@ static void luciole_step(int64_t now)
         /* Appui court (relâché avant L2_BUTTON_LONG_MS) : onde au relâchement.
          * Appui long : veille basculée dès le seuil atteint, pas d'onde. */
         if (gpio_get_level(s_carte->button_gpio) == 0) {
-            s_btn_low_ms += L2_RENDER_MS;
-            if (!s_btn_pressed && s_btn_low_ms >= L2_BUTTON_DEBOUNCE_MS) s_btn_pressed = true;
-            if (s_btn_pressed && !s_btn_long && s_btn_low_ms >= L2_BUTTON_LONG_MS) {
+            if (s_btn_since < 0) s_btn_since = now;
+            int held_ms = (int)((now - s_btn_since) / 1000);
+            if (!s_btn_pressed && held_ms >= L2_BUTTON_DEBOUNCE_MS) s_btn_pressed = true;
+            if (s_btn_pressed && !s_btn_long && held_ms >= L2_BUTTON_LONG_MS) {
                 s_btn_long = true; s_veille = !s_veille;
                 ESP_LOGI(TAG, "bouton : appui long, %s", s_veille ? "veille (eteinte quand seule)" : "reveil");
             }
         } else {
             if (s_btn_pressed && !s_btn_long) button_short(now);
-            s_btn_low_ms = 0; s_btn_pressed = false; s_btn_long = false;
+            s_btn_since = -1; s_btn_pressed = false; s_btn_long = false;
         }
 
         /* Un temps du cycle commun commence : c'est aussi un créneau pour les
@@ -1356,8 +1384,14 @@ static void luciole_step(int64_t now)
 static void luciole_task(void *arg)
 {
     luciole_start();
+    /* Chien de garde : tout passe par cette boucle (rendu, radio, bouton et, sur
+     * la carte v0, la surveillance de la batterie). Si elle reste bloquée plus
+     * de CONFIG_ESP_TASK_WDT_TIMEOUT_S, la puce redémarre au lieu de rester
+     * figée (CONFIG_ESP_TASK_WDT_PANIC). */
+    esp_task_wdt_add(NULL);
     while (true) {
         luciole_step(esp_timer_get_time());
+        esp_task_wdt_reset();
         vTaskDelay(pdMS_TO_TICKS(L2_RENDER_MS));
     }
 }
@@ -1468,9 +1502,8 @@ void app_main(void)
     radio_init();
     s_offset_us = esp_random() % L2_BAR_US;
     s_wave_id = (uint16_t)esp_random();     /* numéros d'onde : jamais les mêmes qu'avant un redémarrage */
-    s_hue = L2_BASE_HUE;
-    ESP_LOGI(TAG, "Luciole² %s | fw %s | carte %s | protocole %d (min %d) | canal %d | %d temps x %d ms | base %.0f deg | ruban %d LED, plafond %d/255, pic %.0f mA",
-             s_name, L2_FW_VERSION, s_carte->name, L2_PROTO_VERSION, L2_PROTO_MIN_VERSION, L2_WIFI_CHANNEL, L2_BEATS_PER_BAR, L2_BEAT_MS, L2_BASE_HUE, s_leds, L2_STRIP_MAX_BRIGHTNESS, L2_STRIP_PEAK_MA);
+    ESP_LOGI(TAG, "Luciole² %s | fw %s | carte %s | protocole %d (min %d) | canal %d | %d temps x %d ms | ruban %d LED, plafond %d/255, pic %.0f mA",
+             s_name, L2_FW_VERSION, s_carte->name, L2_PROTO_VERSION, L2_PROTO_MIN_VERSION, L2_WIFI_CHANNEL, L2_BEATS_PER_BAR, L2_BEAT_MS, s_leds, L2_STRIP_MAX_BRIGHTNESS, L2_STRIP_PEAK_MA);
     if (s_nick[0]) ESP_LOGI(TAG, "surnom : %s", s_nick);
     console_help();
     xTaskCreate(luciole_task, "luciole", 8192, NULL, 5, NULL);

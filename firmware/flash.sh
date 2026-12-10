@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
-# flash.sh — flashe un NanoC6, un AtomS3 Lite ou une carte Luciole v0 et
-# affiche sa console quelques secondes. La puce est détectée sur chaque port
-# (esp32c6 → build/, esp32s3 → build-esp32s3/). NanoC6 et carte v0 ont la même
-# puce et le même binaire, qui reconnaît sa carte au démarrage (main/carte.c).
+# flash.sh — flashe un NanoC6 ou une carte Luciole v0 et affiche sa console
+# quelques secondes. La puce est vérifiée sur chaque port (ESP32-C6). NanoC6 et
+# carte v0 ont le même binaire, qui reconnaît sa carte au démarrage (main/carte.c).
 # Ne jamais mettre sur une carte v0 un binaire d'avant la version 8.1.0.
 #
 # Piège géré : le conteneur limn-adopt-bridge tient les ports série ouverts et
@@ -36,7 +35,7 @@ else
 fi
 # shellcheck disable=SC1090
 source "${IDF_EXPORT:-$HOME/esp/esp-idf-v5.5/export.sh}" >/dev/null 2>&1
-[ "$BUILD" = 1 ] && { idf.py build | tail -2; idf.py -B build-esp32s3 -D SDKCONFIG=build-esp32s3/sdkconfig set-target esp32s3 build | tail -2; }
+[ "$BUILD" = 1 ] && idf.py build | tail -2
 
 BRIDGE_RUNNING=false
 if docker inspect limn-adopt-bridge >/dev/null 2>&1; then
@@ -60,7 +59,6 @@ for P in "${PORTS[@]}"; do
   done
   case "$CHIP" in
     esp32c6) DIR=build;;
-    esp32s3) DIR=build-esp32s3;;
     *) echo "=== $PORT ($NAME) : puce non reconnue (« $CHIP »), ignoré"; FAILED+=("$NAME"); continue;;
   esac
   [ -f "$DIR/flash_args" ] || { echo "=== $PORT ($NAME) : $CHIP mais pas de $DIR/flash_args, compile d'abord"; FAILED+=("$NAME"); continue; }

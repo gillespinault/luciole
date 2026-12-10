@@ -52,7 +52,7 @@
 #pragma once
 #include <stdint.h>
 
-#define L2_FW_VERSION       "8.2.0"
+#define L2_FW_VERSION       "8.2.1"
 
 /* Les cartes (brochage, reconnaissance au démarrage, alimentation de la carte
  * v0) sont dans carte.h. */
@@ -134,15 +134,13 @@
 #define L2_NEAR_LEAVE       0.25f
 #define L2_TOGETHER_FADE_S  0.35f   /* constante de temps du fondu seule ↔ ensemble (~1 s) */
 
-/* Couleur de base, degrés (celle du ruban quand on est ensemble et que
- * L2_HEART_RAINBOW vaut 0) : l'ambre (L2_BASE_HUE), chaud comme un cœur, mais
- * pas rouge, qui est la couleur d'un feu arrière et se noie dans ceux des
- * autres vélos ; deux canaux allumés, donc plus visible que le rouge aux
- * faibles niveaux. Une onde porte une teinte tirée au hasard à plus de
- * L2_WAVE_HUE_MIN de la base. Depuis 8.0.0 elle ne change plus la couleur
- * de base : elle la recouvre le temps de son animation, puis s'efface.
- * Jusqu'en 7.2.0 la teinte du groupe revenait vers l'ambre en une
- * demi-minute, en faisant le tour du cercle des couleurs. */
+/* L'ambre, degrés : la couleur du ruban « ensemble » jusqu'en 8.1.0. Depuis
+ * 8.2.0 c'est l'arc-en-ciel qui bat, et depuis 8.2.1 l'ambre n'est plus un
+ * réglage. Il en reste deux choses, pour les lucioles restées à une version
+ * plus ancienne : la balise porte encore cette teinte (champ du contrat v1),
+ * et une onde tire sa couleur à plus de L2_WAVE_HUE_MIN de l'ambre, pour
+ * rester visible sur un ruban ambre. L'onde recouvre le rendu le temps de son
+ * animation, puis s'efface. */
 #define L2_BASE_HUE         30.0f
 #define L2_WAVE_HUE_MIN     60.0f
 
@@ -157,13 +155,9 @@
  * décroissance exponentielle, deuxième coup plus faible. Repos à FLOOR. */
 #define L2_HEART_BPB        3
 #define L2_HEART_FLOOR      0.25f
-/* Couleur du ruban quand on est ensemble : 1 = l'arc-en-ciel qui continue de
- * défiler, 0 = la couleur de base (ambre), seule possible jusqu'en 8.1.0.
- * Dans les deux cas, c'est le cœur qui fixe la luminosité. Entre les deux, un
- * mélange. Le défilement reste propre à chaque luciole : seul le battement
- * est commun. Valeur par défaut choisie par Gilles le 10 décembre 2026,
- * après essai sur deux lucioles. */
-#define L2_HEART_RAINBOW    1.0f
+/* Ensemble, l'arc-en-ciel continue de défiler et c'est le cœur qui fixe sa
+ * luminosité (choix de Gilles du 10 décembre 2026). Le défilement reste propre
+ * à chaque luciole : seul le battement est commun. */
 #define L2_HEART_TAU_MS     120
 #define L2_HEART_DUB        0.6f
 #define L2_HEART_GAP_MS     180
@@ -191,6 +185,8 @@
 #define L2_BUTTON_DEBOUNCE_MS 30
 #define L2_BUTTON_LONG_MS   800     /* appui tenu au-delà : veille, pas d'onde */
 #define L2_VEILLE_TAU_S     0.5f    /* fondu à l'extinction et au réveil */
+#define L2_TEST_MAX_US      120000000 /* le mode test du ruban (console « test ») s'arrête seul après deux minutes */
+#define L2_USB_GUARD_US     500000  /* console USB : file d'émission bloquée depuis ce délai, on relance le tampon */
 
 /* ------------------------------------------------------------------ */
 /* Scènes. Une scène est (type, réglage, numéro, tirage). Le numéro croît à
@@ -269,9 +265,9 @@
 #define L2_TICK_US          15000   /* LED bleue : éclair à chaque battement */
 
 /* Ruban SK6812 sur le Grove. 5 V = VBUS direct, derrière le fusible
- * réarmable de 1 A de la carte (NanoC6 et AtomS3). Le nombre de LED est une
+ * réarmable de 1 A du NanoC6. Le nombre de LED est une
  * configuration (NVS, clé « leds », commande série « leds N »), pas une
- * constante : un seul binaire par puce. Sur la carte v0, le ruban est la
+ * constante : un seul binaire. Sur la carte v0, le ruban est la
  * rangée soudée : quinze LED, quoi que dise la configuration. La luminosité est bornée par un
  * limiteur de courant par image (L2_STRIP_PEAK_MA, estimation à L2_LED_MA
  * par composante à fond), pas par un plafond calculé pour le tout blanc. */
