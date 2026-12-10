@@ -73,9 +73,9 @@
     <div class="strip" id="s-seule"></div>
     <figcaption>Seule : un arc-en-ciel calme qui défile lentement de gauche à droite. Rien ne bat.</figcaption>
     <div class="strip" id="s-ensemble"></div>
-    <figcaption>Ensemble : dès qu'une autre luciole est entendue régulièrement, le ruban passe à l'ambre et bat le cœur du groupe, au même instant sur tous les vélos.</figcaption>
+    <figcaption>Ensemble : dès qu'une autre luciole est entendue régulièrement, l'arc-en-ciel se met à battre le cœur du groupe, au même instant sur tous les vélos.</figcaption>
   </figure>
-  <p>Chaque luciole a un bouton. Un appui court envoie une onde : un front blanc traverse le ruban, la couleur de l'onde reste quelques secondes avec des paillettes, puis l'ambre revient : cinq secondes en tout. L'onde gagne tout le groupe en un clin d'œil, de proche en proche. Tant qu'une onde est en cours, le bouton attend.</p>
+  <p>Chaque luciole a un bouton. Un appui court envoie une onde : un front blanc traverse le ruban, la couleur de l'onde reste quelques secondes avec des paillettes, puis l'arc-en-ciel revient : cinq secondes en tout. L'onde gagne tout le groupe en un clin d'œil, de proche en proche. Tant qu'une onde est en cours, le bouton attend.</p>
   <p>Une luciole branchée en USB à un téléphone Android ou à un ordinateur peut aussi lancer une scène pour tout le groupe : des équipes de couleurs tirées au sort, un vote en bleu ou en orange, une jauge que chacun règle avec son bouton. La scène gagne le groupe de proche en proche, et le décompte revient par le même chemin. Voir la page <a href="maitre/">Luciole maître</a>.</p>
   <p>Un appui long met la luciole en veille, ou la réveille. La veille ne vaut que pour l'état « seule » : une luciole en veille reste éteinte tant qu'elle n'entend personne, bat dès que d'autres sont à portée, et se rendort quand elles s'éloignent. Au démarrage, elle est toujours allumée.</p>
   <p>Tout cela repose sur des règles locales. Chaque luciole ne connaît que ce qu'elle entend autour d'elle, et les figures d'ensemble naissent de ces règles sans coordination centrale. La <a href="simulation/">simulation</a> montre ces règles sur un peloton de 20 000 vélos dont 1 000 lucioles.</p>
@@ -150,11 +150,11 @@
   Luciole² est un projet des Merveilleux Fous Roulants. Publié sous licence <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/deed.fr">CC BY-NC-SA 4.0</a> : réutilisation et modification libres avec attribution, partage à l'identique, pas d'usage commercial. <span id="version"></span>
 </footer>
 <script type="module">
-  /* Rubans d'illustration : seule, l'arc-en-ciel ; ensemble, la couleur commune qui bat le cœur (72 bpm, cycle commun de 2,5 s) */
+  /* Rubans d'illustration : seule, l'arc-en-ciel ; ensemble, le même arc-en-ciel qui bat le cœur (72 bpm, cycle commun de 2,5 s) */
   const hsv = h => { h = ((h % 360) + 360) % 360 / 60; const i = Math.floor(h), f = h - i, q = 1 - f;
     const c = [[1,f,0],[q,1,0],[0,1,f],[0,q,1],[f,0,1],[1,0,q]][i]; return `rgb(${c.map(v => Math.round(40 + 215 * v)).join(',')})`; };
   const mk = (id, color) => { const el = document.getElementById(id); el.innerHTML = ''; for (let p = 0; p < 10; p++) { const i = document.createElement('i'); i.style.background = color(p); el.append(i); } return el; };
-  const seule = mk('s-seule', p => hsv(p * 36)), ensemble = mk('s-ensemble', () => hsv(30));
+  const seule = mk('s-seule', p => hsv(p * 36)), ensemble = mk('s-ensemble', p => hsv(p * 36));
   const heart = x => { const tt = ((x * 3) % 1) * 2500 / 3; let e = Math.exp(-tt / 120); if (tt >= 180) e += 0.6 * Math.exp(-(tt - 180) / 120); return 0.25 + 0.75 * Math.min(1, e); };
   const beat = () => { seule.style.opacity = 0.75; ensemble.style.opacity = heart((performance.now() / 2500) % 1); requestAnimationFrame(beat); };
   beat();

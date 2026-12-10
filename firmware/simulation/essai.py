@@ -228,6 +228,8 @@ def essai_ensemble(F):
 
 def essai_onde(F):
     m = F(5, pertes=0.10)
+    for a in m.l:
+        a.cmd("set heart_rainbow 0")        # l'ambre : une couleur que l'on sait reconnaître après l'onde
     m.tourne(15)
     m.l[0].cmd("clic")
     d = m.tourne(2, jusqua=lambda: all(a.etat().playing for a in m.l))
@@ -235,11 +237,11 @@ def essai_onde(F):
     m.tourne(0.3)
     ambre = all(p[0] >= p[1] > p[2] or (p[0] == p[1] == p[2] == 0) or p[2] == 0 for a in m.l for p in [tuple(a.etat().px[4])])
     return [("onde : jouée par toutes après", d is not None and d <= 0.6, "%s s" % d),
-            ("onde : toutes revenues à l'ambre après", fin is not None and 4.5 <= (d or 0) + fin <= 5.5 and ambre, "%.1f s" % ((d or 0) + (fin or 99)))]
+            ("onde : toutes revenues à l'ambre après (réglage heart_rainbow à 0)", fin is not None and 4.5 <= (d or 0) + fin <= 5.5 and ambre, "%.1f s" % ((d or 0) + (fin or 99)))]
 
 
 def essai_arcenciel(F):
-    """Réglage heart_rainbow : ensemble, l'arc-en-ciel continue et c'est le cœur qui fixe la luminosité."""
+    """Ensemble, l'arc-en-ciel continue et c'est le cœur qui fixe la luminosité ; réglage heart_rainbow à 0 : l'ambre."""
     m = F(3, pertes=0.05)
     m.tourne(15)
 
@@ -256,12 +258,7 @@ def essai_arcenciel(F):
         return lum, dom
 
     lum, dom = releve(2.5)
-    out = [("réglage à 0 : ensemble, tout le ruban reste ambre", all(a.etat().together for a in m.l) and all(d == {0} for d in dom), "couleurs dominantes %s" % [sorted(d) for d in dom])]
-    for a in m.l:
-        a.cmd("set heart_rainbow 1")
-    m.tourne(1)
-    lum, dom = releve(2.5)
-    out.append(("réglage à 1 : rouge, vert et bleu sur chaque ruban", all(d == {0, 1, 2} for d in dom), "couleurs dominantes %s" % [sorted(d) for d in dom]))
+    out = [("par défaut : ensemble, rouge, vert et bleu sur chaque ruban", all(a.etat().together for a in m.l) and all(d == {0, 1, 2} for d in dom), "couleurs dominantes %s" % [sorted(d) for d in dom])]
     creux = [min(l) / max(l) for l in lum]
     out.append(("… et le ruban bat : creux sous le tiers du sommet", all(c < 0.34 for c in creux), "creux à %s du sommet" % ", ".join("%.2f" % c for c in creux)))
     sommets = [l.index(max(l)) * PAS / 1000 for l in lum]
@@ -272,6 +269,12 @@ def essai_arcenciel(F):
     fin = m.tourne(8, jusqua=lambda: not any(a.etat().playing for a in m.l))
     lum, dom = releve(2.5)
     out.append(("… et l'arc-en-ciel revient après une onde", fin is not None and all(d == {0, 1, 2} for d in dom), "onde finie : %s" % (fin is not None)))
+    for a in m.l:
+        a.cmd("set heart_rainbow 0")
+    m.tourne(1)
+    lum, dom = releve(2.5)
+    creux = [min(l) / max(l) for l in lum]
+    out.append(("réglage à 0 : tout le ruban est ambre, et il bat", all(d == {0} for d in dom) and all(c < 0.34 for c in creux), "couleurs dominantes %s" % [sorted(d) for d in dom]))
     return out
 
 

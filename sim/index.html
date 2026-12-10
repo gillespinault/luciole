@@ -79,7 +79,7 @@ for (const id of ids) {
   el.addEventListener('input', () => { upd(); if (['bikes','lucioles','peloton'].includes(id)) reset(); });
   upd();
 }
-const F = { sweep:0.5, trail:4.5, late:2, forget:60, repeat:0.07, rainbowB:0.7, rainbowFlow:0.10, bar:2.5, baseHue:30, waveHueMin:60, togetherFade:0.35,
+const F = { sweep:0.5, trail:4.5, late:2, forget:60, repeat:0.07, rainbowB:0.7, rainbowFlow:0.10, heartRainbow:1, bar:2.5, baseHue:30, waveHueMin:60, togetherFade:0.35,
             heartBpb:3, heartFloor:0.25, heartTau:0.12, heartDub:0.6, heartGap:0.18, maxNeighbors:16, rssiFar:-100, beaconMax:30, beat:0.5,
             nearAlpha:0.15, nearHyst:0.45, hold:10, holdIntervals:2.5 };   /* firmware 8 : on sort sous 25 %, voisine gardée 10 s */
 
@@ -231,7 +231,7 @@ function heart(x) {
 /* ---------- Rendu du ruban (port de render() en C) ---------- */
 function renderStrip(l) {
   const px = []; const f = l.tf, h = heart((t % F.bar) / F.bar), solid = hsv(l.hue);
-  for (let p = 0; p < 10; p++) { const rain = hsv(360 * (p / 10 - l.rpos)); px.push(rain.map((v, k) => v * F.rainbowB * (1 - f) + solid[k] * h * f)); }
+  for (let p = 0; p < 10; p++) { const rain = hsv(360 * (p / 10 - l.rpos)); px.push(rain.map((v, k) => v * F.rainbowB * (1 - f) + (solid[k] + (v - solid[k]) * F.heartRainbow) * h * f)); }   /* ensemble : l'arc-en-ciel continue, le cœur fixe la luminosité (8.2.0) */
   if (l.playStart >= 0) {
     const tt = t - l.playStart, w = hsv(l.playHue); let presence;
     if (tt < F.sweep) presence = 1; else if (tt < F.sweep + F.trail) presence = 1 - (tt - F.sweep) / F.trail; else { l.playStart = -1; return px; }

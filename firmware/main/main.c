@@ -1,7 +1,7 @@
 /*
- * Luciole² — firmware 8 : seule, arc-en-ciel ; ensemble, ambre et cœur du
- * groupe (ou l'arc-en-ciel qui continue et qui bat, réglage heart_rainbow) ;
- * appui, onde inondée qui colore un moment. En plus, des scènes
+ * Luciole² — firmware 8 : seule, arc-en-ciel ; ensemble, l'arc-en-ciel
+ * continue et bat le cœur du groupe (ou l'ambre qui bat, réglage
+ * heart_rainbow à 0) ; appui, onde inondée qui colore un moment. En plus, des scènes
  * lancées par une luciole maître reliée en USB : équipes de couleurs, vote,
  * jauge (luciole.h). Contrat radio v1, nombre de LED en configuration. Trois
  * cartes : M5NanoC6, M5AtomS3 Lite, et la carte Luciole v0, reconnue au
@@ -1139,8 +1139,8 @@ static void render(int64_t now, float px[L2_STRIP_LEDS_MAX][3])
     int st = scene_type();
     if (st == L2_SCENE_NORMAL) {
         /* Seule : arc-en-ciel qui défile, luminosité fixe. Ensemble : le cœur
-         * fixe la luminosité ; la couleur est l'ambre, ou l'arc-en-ciel qui
-         * continue de défiler (L2_HEART_RAINBOW). Entre seule et ensemble, fondu. */
+         * fixe la luminosité ; la couleur est l'arc-en-ciel qui continue de
+         * défiler, ou l'ambre (L2_HEART_RAINBOW). Entre seule et ensemble, fondu. */
         float solid[3]; hue_to_rgb(s_hue, solid);
         float mix = L2_HEART_RAINBOW;
         for (int p = 0; p < N; p++) {

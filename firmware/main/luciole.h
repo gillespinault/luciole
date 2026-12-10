@@ -134,7 +134,8 @@
 #define L2_NEAR_LEAVE       0.25f
 #define L2_TOGETHER_FADE_S  0.35f   /* constante de temps du fondu seule ↔ ensemble (~1 s) */
 
-/* Couleur de base, degrés : l'ambre (L2_BASE_HUE), chaud comme un cœur, mais
+/* Couleur de base, degrés (celle du ruban quand on est ensemble et que
+ * L2_HEART_RAINBOW vaut 0) : l'ambre (L2_BASE_HUE), chaud comme un cœur, mais
  * pas rouge, qui est la couleur d'un feu arrière et se noie dans ceux des
  * autres vélos ; deux canaux allumés, donc plus visible que le rouge aux
  * faibles niveaux. Une onde porte une teinte tirée au hasard à plus de
@@ -156,11 +157,13 @@
  * décroissance exponentielle, deuxième coup plus faible. Repos à FLOOR. */
 #define L2_HEART_BPB        3
 #define L2_HEART_FLOOR      0.25f
-/* Couleur du ruban quand on est ensemble : 0 = la couleur de base (ambre),
- * 1 = l'arc-en-ciel qui continue de défiler. Dans les deux cas, c'est le cœur
- * qui fixe la luminosité. Entre les deux, un mélange. Le défilement reste
- * propre à chaque luciole : seul le battement est commun. */
-#define L2_HEART_RAINBOW    0.0f
+/* Couleur du ruban quand on est ensemble : 1 = l'arc-en-ciel qui continue de
+ * défiler, 0 = la couleur de base (ambre), seule possible jusqu'en 8.1.0.
+ * Dans les deux cas, c'est le cœur qui fixe la luminosité. Entre les deux, un
+ * mélange. Le défilement reste propre à chaque luciole : seul le battement
+ * est commun. Valeur par défaut choisie par Gilles le 10 décembre 2026,
+ * après essai sur deux lucioles. */
+#define L2_HEART_RAINBOW    1.0f
 #define L2_HEART_TAU_MS     120
 #define L2_HEART_DUB        0.6f
 #define L2_HEART_GAP_MS     180
