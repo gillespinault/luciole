@@ -1,3 +1,4 @@
 dependencies:
   idf: ">=5.3"
-  espressif/led_strip: "^3.0.1"
+  # 3.1.0 : première version où les temps d'une LED se donnent en clair (LED_MODEL_CUSTOM, rangée de la carte v0).
+  espressif/led_strip: "^3.1.0"

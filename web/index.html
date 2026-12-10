@@ -91,6 +91,7 @@
   </ul>
   <p>Les modules se parlent en ESP-NOW, un protocole radio d'Espressif sans point d'accès Wi-Fi, ici en mode longue portée. La portée entre deux vélos dépend beaucoup des corps et des obstacles : de quelques dizaines de mètres dans un peloton dense à quelques centaines en terrain dégagé.</p>
   <p class="note">La prise en charge de l'AtomS3 Lite est en cours de validation sur matériel.</p>
+  <p class="note">Une carte sur mesure existe à l'état de prototype : la carte Luciole, avec quinze LED et une batterie sur la carte. Cette page l'installe aussi, depuis la version 8.1.</p>
 </section>
 
 <section id="installer">
@@ -110,7 +111,7 @@
   <div class="card">
     <label for="leds">Nombre de LED sur le ruban</label>
     <input type="number" id="leds" min="1" max="144" step="1" value="10" inputmode="numeric">
-    <p class="note">Le module (NanoC6 ou AtomS3 Lite) est reconnu automatiquement. Le nombre de LED est enregistré dans la luciole. Il peut être changé plus tard en réinstallant, ou par la console avec <code>leds N</code>.</p>
+    <p class="note">La carte (NanoC6, AtomS3 Lite ou carte Luciole) est reconnue automatiquement. Le nombre de LED est enregistré dans la luciole. Il peut être changé plus tard en réinstallant, ou par la console avec <code>leds N</code>. Les quinze LED de la carte Luciole sont soudées : ce nombre n'y change rien.</p>
     <esp-web-install-button id="install">
       <span slot="unsupported"></span>
       <span slot="not-allowed">Cette page doit être ouverte en HTTPS.</span>
@@ -123,7 +124,7 @@
   </div>
   <div class="card">
     <h3 style="margin-top:0">Vérifier</h3>
-    <p>Après l'installation, le bouton propose <strong>Logs &amp; Console</strong>. La première ligne de la luciole donne sa version et son module :</p>
+    <p>Après l'installation, le bouton propose <strong>Logs &amp; Console</strong>. La première ligne de la luciole donne sa version et sa carte (<code>M5NanoC6</code>, <code>M5AtomS3Lite</code> ou <code>LucioleV0</code>) :</p>
     <pre>luciole: Luciole² 1414 | fw 6.0.0 | carte M5NanoC6 | protocole 1 (min 1) | … | ruban 10 LED</pre>
     <p>Commandes utiles dans cette console : <code>version</code>, <code>leds 30</code> (puis redémarrage), <code>onde</code> (lance une onde comme un appui sur le bouton), <code>help</code>.</p>
   </div>

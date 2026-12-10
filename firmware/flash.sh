@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
-# flash.sh — flashe un NanoC6 ou un AtomS3 Lite et affiche sa console quelques
-# secondes. La puce est détectée sur chaque port (esp32c6 → build/, esp32s3 →
-# build-esp32s3/).
+# flash.sh — flashe un NanoC6, un AtomS3 Lite ou une carte Luciole v0 et
+# affiche sa console quelques secondes. La puce est détectée sur chaque port
+# (esp32c6 → build/, esp32s3 → build-esp32s3/). NanoC6 et carte v0 ont la même
+# puce et le même binaire, qui reconnaît sa carte au démarrage (main/carte.c).
+# Ne jamais mettre sur une carte v0 un binaire d'avant la version 8.1.0.
 #
 # Piège géré : le conteneur limn-adopt-bridge tient les ports série ouverts et
 # corrompt tout flash long ("Invalid head of packet", "chip stopped responding").

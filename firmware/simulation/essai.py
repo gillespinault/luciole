@@ -30,6 +30,8 @@ ENTETES = """freertos/FreeRTOS.h freertos/task.h freertos/queue.h esp_log.h esp_
 esp_now.h esp_event.h esp_netif.h esp_mac.h nvs_flash.h nvs.h esp_system.h driver/gpio.h driver/usb_serial_jtag.h
 driver/usb_serial_jtag_vfs.h led_strip.h""".split()
 LEDS_MAX, CASES = 144, 22
+CC_NONE, CC_500, CC_1500, CC_3000 = 0, 1, 2, 3     # ce que la source USB annonce (v0_cc_t)
+V0_LEDS, V0_LED_MA, V0_IDLE_MA = 15, 12.0, 0.6      # rangée de la carte v0 (carte_v0.h)
 PAS = 10_000                                # µs
 TYPES = {0: "balises", 2: "ondes", 4: "votes"}
 
@@ -37,8 +39,9 @@ TYPES = {0: "balises", 2: "ondes", 4: "votes"}
 class Etat(ctypes.Structure):
     _fields_ = [(n, ctypes.c_int) for n in
                 "together near playing leds scene scene_set arg epoch seed known master expired age_s mine n".split()] + \
-               [("counts", ctypes.c_int * CASES), ("team", ctypes.c_int), ("table", ctypes.c_int), ("crowd", ctypes.c_int),
-                ("px", (ctypes.c_uint8 * 3) * LEDS_MAX)]
+               [("counts", ctypes.c_int * CASES), ("team", ctypes.c_int), ("table", ctypes.c_int), ("crowd", ctypes.c_int)] + \
+               [(n, ctypes.c_int) for n in "v0 rail asleep charge_stopped radio fault budget ma stop".split()] + \
+               [("px", (ctypes.c_uint8 * 3) * LEDS_MAX)]
 
 
 def compile_(tmp):
@@ -59,7 +62,8 @@ def compile_(tmp):
 class Luciole:
     copies = 0
 
-    def __init__(self, monde, mac, graine):
+    def __init__(self, monde, mac, graine, alim=None):
+        """alim : None pour un NanoC6 ; (batterie en mV, USB, en charge, annonce de la source) pour une carte v0."""
         self.mac = bytes(mac)
         self.nom = "%02x%02x" % (mac[4], mac[5])
         # Une copie du fichier par luciole : chargée sous un autre nom, elle a ses propres variables.
@@ -73,9 +77,17 @@ class Luciole:
         self.lib.sim_rx.argtypes = [ctypes.c_char_p, ctypes.c_int, ctypes.c_char_p, ctypes.c_int, ctypes.c_int64]
         self.lib.sim_console.argtypes = [ctypes.c_char_p]
         self.tampon = ctypes.create_string_buffer(65536)
+        self.lib.sim_skip.argtypes = [ctypes.c_int64]
         self.allumee = True
+        self.lib.sim_board(int(alim is not None))
+        if alim is not None:
+            self.alim(*alim)
         self.lib.sim_boot(self.mac, graine, monde.t, int(monde.bavard))
         self.sortie()
+
+    def alim(self, mv, usb=False, charge=False, annonce=0):
+        """Carte v0 : ce qu'elle mesure à partir de maintenant."""
+        self.lib.sim_power(int(mv), int(usb), int(charge), int(annonce))
 
     def cmd(self, ligne):
         self.lib.sim_console(ligne.encode())
@@ -103,10 +115,17 @@ class Monde:
         for _ in range(n):
             self.ajoute()
 
-    def ajoute(self, mac=None):
+    def ajoute(self, mac=None, alim=None):
         mac = mac or bytes([0x02, 0, self.rnd.randrange(256), self.rnd.randrange(256), self.rnd.randrange(256), self.rnd.randrange(256)])
-        self.l.append(Luciole(self, mac, self.rnd.randrange(1 << 30)))
+        self.l.append(Luciole(self, mac, self.rnd.randrange(1 << 30), alim))
         return self.l[-1]
+
+    def saute(self, secondes):
+        """Longue durée : chaque luciole avance seule, sans radio entre elles."""
+        self.t += int(secondes * 1e6)
+        for a in self.l:
+            if a.allumee:
+                a.lib.sim_skip(self.t)
 
     def pas(self):
         self.t += PAS
@@ -309,7 +328,123 @@ def essai_maitre(F):
             ("maître éteint : toutes redevenues normales après", d is not None and 595 <= d <= 625, "%s s" % d)]
 
 
-ESSAIS = {"ensemble": essai_ensemble, "onde": essai_onde, "equipes": essai_equipes, "vote": essai_vote,
+def courant_v0(a):
+    """Courant du rail d'une carte v0 pour l'image qu'elle vient d'envoyer, en mA, et sa LED la plus blanche (somme des trois couleurs)."""
+    px = [tuple(p) for p in a.etat().px[:V0_LEDS]]
+    blanc = max((sum(p) for p in px if min(p) > 0), default=0)
+    return V0_LEDS * V0_IDLE_MA + sum(map(sum, px)) * V0_LED_MA / 255, blanc
+
+
+def essai_v0(F):
+    """La carte v0 : reconnue, quinze LED, et ses règles d'énergie (carte_v0.h)."""
+    out = []
+    BLANC_MAX = 3 * 255 * 70 // 100
+
+    def carte(alim, n=0):
+        m = F(n, pertes=0.05)
+        return m, m.ajoute(alim=alim)
+
+    def pire(m, a, secondes):
+        """Plus fort courant et LED la plus blanche sur la durée, image par image."""
+        vu = [0.0, 0]
+
+        def regarde():
+            ma, blanc = courant_v0(a)
+            vu[0], vu[1] = max(vu[0], ma), max(vu[1], blanc)
+        m.tourne(secondes, chaque=regarde)
+        return vu
+
+    # Sous USB, source qui annonce 0,5 A, en charge.
+    m, a = carte((4000, True, True, CC_500))
+    e = a.etat()
+    out.append(("sous USB : quinze LED, rail et radio allumés, aucune trame rail coupé", e.leds == 15 and e.rail and e.radio and not e.fault, "%d LED, défaut %d" % (e.leds, e.fault)))
+    m.tourne(3)
+    a.cmd("clic")
+    ma, blanc = pire(m, a, 6)
+    out.append(("sous USB, 0,5 A annoncé : onde comprise, le rail reste sous 150 mA", a.etat().budget == 150 and ma <= 151, "%.0f mA au plus" % ma))
+    a.cmd("test white")
+    ma, blanc = pire(m, a, 2)
+    out.append(("sous USB, 0,5 A annoncé : tout en blanc reste sous 150 mA", 100 <= ma <= 151, "%.0f mA" % ma))
+    a.alim(4000, True, True, CC_1500)
+    ma, blanc = pire(m, a, 3)
+    out.append(("source de 1,5 A : blanc à 70 % au plus par LED, 378 mA au plus", a.etat().budget == 378 and 300 <= ma <= 379 and 0 < blanc <= BLANC_MAX, "%.0f mA, LED la plus blanche %d sur 765" % (ma, blanc)))
+    a.cmd("leds 30")
+    m.tourne(0.5)
+    out.append(("« leds 30 » refusé : la rangée est soudée", a.etat().leds == 15 and "soudees" in a.sortie(), "%d LED" % a.etat().leds))
+
+    # Sur batterie : le budget suit la tension (lissée : on lui laisse 40 s).
+    for mv, attendu in ((3900, 378), (3600, 264), (3500, 150), (3440, 81)):
+        m, a = carte((3900, False, False, CC_NONE))
+        a.cmd("test white")
+        a.alim(mv)
+        m.tourne(40)
+        ma, blanc = pire(m, a, 3)
+        b = a.etat().budget
+        out.append(("sur batterie à %.2f V : budget de %d mA, tenu en blanc" % (mv / 1000, attendu), abs(b - attendu) <= 3 and ma <= b + 1, "budget %d, %.0f mA" % (b, ma)))
+
+    # Batterie basse : une minute de suite sous 3,5 V.
+    m, a = carte((3700, False, False, CC_NONE))
+    m.tourne(5)
+    a.alim(3450)
+    m.tourne(30)
+    a.alim(3600)
+    m.tourne(2)
+    a.alim(3450)
+    m.tourne(50)
+    e = a.etat()
+    out.append(("batterie sous 3,5 V, 30 s puis 50 s séparées par une remontée : toujours éveillée", not e.asleep and e.rail, "endormie %d" % e.asleep))
+    d = m.tourne(30, jusqua=lambda: a.etat().asleep)
+    e = a.etat()
+    noir = not any(sum(p) for p in e.px[:V0_LEDS])
+    out.append(("… puis une minute de suite : LED noires, rail et radio coupés, sommeil", bool(e.asleep) and not e.rail and not e.radio and noir, "après %s s de plus" % d))
+
+    # Au démarrage.
+    m, a = carte((3400, False, False, CC_NONE))
+    e = a.etat()
+    out.append(("démarrage à 3,40 V sans USB : ni radio ni rail, sommeil aussitôt", bool(e.asleep) and not e.radio and not e.rail and not e.fault, "radio %d, rail %d" % (e.radio, e.rail)))
+    m, a = carte((3400, True, True, CC_500))
+    e = a.etat()
+    out.append(("démarrage à 3,40 V sous USB : elle démarre", not e.asleep and e.radio and e.rail, "radio %d, rail %d" % (e.radio, e.rail)))
+
+    # Garde de la charge.
+    m, a = carte((2900, True, True, CC_500))
+    m.saute(29 * 60)
+    avant = a.etat().charge_stopped
+    m.saute(2 * 60)
+    e = a.etat()
+    out.append(("batterie encore à 2,9 V après 30 min de charge : charge arrêtée", not avant and e.charge_stopped and e.stop == 1, "à 29 min %d, à 31 min %d" % (avant, e.charge_stopped)))
+    a.alim(3600, False, False)
+    m.tourne(2)
+    out.append(("… et rendue au retrait de l'USB", not a.etat().charge_stopped and a.etat().stop == 0, "arrêt %d" % a.etat().charge_stopped))
+    m, a = carte((4000, True, True, CC_500))
+    m.saute(9.9 * 3600)
+    avant = a.etat().charge_stopped
+    m.saute(0.2 * 3600)
+    e = a.etat()
+    out.append(("dix heures de charge de suite : charge arrêtée", not avant and e.charge_stopped and e.stop == 2, "à 9,9 h %d, à 10,1 h %d" % (avant, e.charge_stopped)))
+    m, a = carte((4000, True, True, CC_500))
+    m.saute(6 * 3600)
+    a.alim(4150, True, False, CC_500)
+    m.saute(60)
+    a.alim(4050, True, True, CC_500)
+    m.saute(6 * 3600)
+    out.append(("six heures, une fin de charge, puis six heures : pas d'arrêt", not a.etat().charge_stopped, "arrêt %d" % a.etat().charge_stopped))
+
+    # Avec des NanoC6 : mêmes trames, même groupe.
+    m = F(2, pertes=0.10)
+    v = [m.ajoute(alim=(3900, False, False, CC_NONE)), m.ajoute(alim=(4000, True, True, CC_500))]
+    d = m.tourne(20, jusqua=lambda: all(x.etat().together for x in m.l))
+    out.append(("deux cartes v0 et deux NanoC6 : ensemble après", d is not None and d <= 12, "%s s" % d))
+    m.tourne(3)
+    v[0].cmd("clic")
+    d = m.tourne(2, jusqua=lambda: all(x.etat().playing for x in m.l))
+    out.append(("onde lancée par une carte v0 : jouée par toutes après", d is not None and d <= 0.6, "%s s" % d))
+    e = m.l[0].etat()
+    out.append(("le NanoC6 voisin : dix LED, aucune commande de carte v0", e.leds == 10 and not e.v0 and not e.fault, "%d LED, défaut %d" % (e.leds, e.fault)))
+    return out
+
+
+ESSAIS = {"v0": essai_v0, "ensemble": essai_ensemble, "onde": essai_onde, "equipes": essai_equipes, "vote": essai_vote,
           "jauge": essai_jauge, "ligne": essai_ligne, "salle": essai_salle, "maitre": essai_maitre}
 
 

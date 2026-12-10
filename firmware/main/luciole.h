@@ -24,6 +24,11 @@
  *                avec des voisines elle bat quand même, et une onde reste
  *                visible. Pas enregistré : allumée au démarrage.
  *
+ * Carte Luciole v0 (firmware 8.1) : le ruban est sa rangée de quinze LED
+ * soudées, et elle vit sur batterie. Son alimentation a ses règles (budget de
+ * courant des LED selon la batterie ou la prise, batterie basse, garde de la
+ * charge) : voir carte_v0.h.
+ *
  * Scènes (firmware 8). Une luciole maître, celle qui reçoit une commande
  * « scene » par USB, fait passer tout le groupe dans une scène. La scène
  * change deux choses : la couleur de base et le rôle du bouton.
@@ -46,29 +51,11 @@
  */
 #pragma once
 #include <stdint.h>
-#include "sdkconfig.h"
 
-#define L2_FW_VERSION       "8.0.0"
+#define L2_FW_VERSION       "8.1.0"
 
-/* ------------------------------------------------------------------ */
-/* Cartes supportées : une table de brochage par cible. -1 = absent.   */
-#if CONFIG_IDF_TARGET_ESP32C6
-#define L2_BOARD            "M5NanoC6"
-#define L2_RGB_DATA_GPIO    20      /* LED RGB intégrée (WS2812) */
-#define L2_RGB_POWER_GPIO   19      /* alimentation de cette LED */
-#define L2_BUTTON_GPIO      9       /* bouton utilisateur, actif bas */
-#define L2_BLUE_LED_GPIO    7       /* LED bleue : bat avec le cœur */
-#define L2_STRIP_GPIO       2       /* Grove, fil jaune = G2 (mesuré le 12 octobre) */
-#elif CONFIG_IDF_TARGET_ESP32S3
-#define L2_BOARD            "M5AtomS3Lite"
-#define L2_RGB_DATA_GPIO    35      /* LED RGB intégrée (WS2812C) */
-#define L2_RGB_POWER_GPIO   -1
-#define L2_BUTTON_GPIO      41
-#define L2_BLUE_LED_GPIO    -1
-#define L2_STRIP_GPIO       2       /* Grove G1/G2 : à vérifier à l'ohmmètre, fil jaune = G2 supposé */
-#else
-#error "carte non supportée : ajouter sa table de brochage dans luciole.h"
-#endif
+/* Les cartes (brochage, reconnaissance au démarrage, alimentation de la carte
+ * v0) sont dans carte.h. */
 
 /* Grille rythmique (fait partie du contrat radio : la phase est exprimée dans ce cycle) */
 #define L2_BEATS_PER_BAR    5
@@ -276,7 +263,8 @@
 /* Ruban SK6812 sur le Grove. 5 V = VBUS direct, derrière le fusible
  * réarmable de 1 A de la carte (NanoC6 et AtomS3). Le nombre de LED est une
  * configuration (NVS, clé « leds », commande série « leds N »), pas une
- * constante : un seul binaire par carte. La luminosité est bornée par un
+ * constante : un seul binaire par puce. Sur la carte v0, le ruban est la
+ * rangée soudée : quinze LED, quoi que dise la configuration. La luminosité est bornée par un
  * limiteur de courant par image (L2_STRIP_PEAK_MA, estimation à L2_LED_MA
  * par composante à fond), pas par un plafond calculé pour le tout blanc. */
 #define L2_STRIP_LEDS_DEFAULT   10

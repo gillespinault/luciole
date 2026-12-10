@@ -2,8 +2,9 @@
  * Luciole² — firmware 8 : seule, arc-en-ciel ; ensemble, ambre et cœur du
  * groupe ; appui, onde inondée qui colore un moment. En plus, des scènes
  * lancées par une luciole maître reliée en USB : équipes de couleurs, vote,
- * jauge (luciole.h). Contrat radio v1, nombre de LED en configuration, une
- * table de brochage par carte.
+ * jauge (luciole.h). Contrat radio v1, nombre de LED en configuration. Trois
+ * cartes : M5NanoC6, M5AtomS3 Lite, et la carte Luciole v0, reconnue au
+ * démarrage et alimentée selon ses règles (carte.h).
  * Règles locales uniquement : aucune unité n'est configurée ni appairée, tout
  * se découvre en écoutant. Le protocole transporte phase, densité, teinte,
  * ensemble/seule, ondes, scène et votes ; chaque kit les rend avec son matériel.
@@ -37,6 +38,7 @@
 #include "driver/usb_serial_jtag_vfs.h"
 #include "led_strip.h"
 #include "luciole.h"
+#include "carte.h"
 
 static const char *TAG = "luciole";
 
@@ -100,6 +102,10 @@ typedef struct { uint32_t id; int64_t seen_us; } l2_roster_t;   /* seen_us = 0 :
 static l2_neighbor_t  s_neighbors[L2_MAX_NEIGHBORS];
 static QueueHandle_t  s_rx_queue;
 static led_strip_handle_t s_strip, s_ext;
+static const l2_carte_t *s_carte;                 /* la carte reconnue au démarrage */
+static v0_rules_t   s_v0;                         /* carte v0 : règles d'énergie */
+static v0_measure_t s_v0_m;                       /* … et sa dernière mesure */
+static int64_t      s_v0_next = 0;
 static uint8_t  s_mac[6];
 static char     s_name[8];
 static int      s_leds = L2_STRIP_LEDS_DEFAULT;   /* configuration NVS */
@@ -844,10 +850,14 @@ static void log_bar(int64_t now)
         pos += snprintf(buf + pos, sizeof(buf) - pos, " %02x%02x:%ddBm/%.0f%s", n->mac[4], n->mac[5], n->last_rssi,
                         n->hue * 360.0f / 255.0f, n->near ? "*" : "");
     }
-    ESP_LOGI(TAG, "cycle | decalage=%lld ms | %s (%d reguliere%s) | scene %d #%u%s | foule %d, balises %.1f/s, intervalle %.1f s | ruban %d mA%s |%s",
+    char bat[72] = "";
+    if (s_carte->id == L2_CARTE_V0)
+        snprintf(bat, sizeof(bat), " sur %d | batterie %.2f V%s%s", s_v0.budget_ma, s_v0_m.vbat_mv / 1000.0f,
+                 s_v0_m.usb ? ", USB" : "", s_v0.stop ? ", charge arretee" : s_v0_m.charging ? ", en charge" : "");
+    ESP_LOGI(TAG, "cycle | decalage=%lld ms | %s (%d reguliere%s) | scene %d #%u%s | foule %d, balises %.1f/s, intervalle %.1f s | ruban %d mA%s%s |%s",
              (long long)(s_offset_us / 1000), s_together ? "ensemble" : "seule", s_near_count, s_near_count > 1 ? "s" : "",
              scene_type(), S.epoch, S.master ? " maitre" : scene_expired() ? " effacee" : "",
-             s_crowd, s_heard_rate, beacon_interval_us() / 1000000.0f, s_est_ma, s_limiter < 0.999f ? " (limite)" : "", buf[0] ? buf : " personne");
+             s_crowd, s_heard_rate, beacon_interval_us() / 1000000.0f, s_est_ma, s_limiter < 0.999f ? " (limite)" : "", bat, buf[0] ? buf : " personne");
 }
 
 static void send_beacon(int64_t now)
@@ -890,6 +900,8 @@ static void config_load(void)
         }
         nvs_close(h);
     }
+    /* Rangée soudée (carte v0) : la configuration n'y change rien. */
+    if (s_carte->fixed_leds) s_leds = s_carte->fixed_leds;
 }
 
 /* Écrit un paramètre en NVS ; valeur NAN = effacer (retour au défaut). */
@@ -941,11 +953,20 @@ static void scene_print(int64_t now)
     printf("]}");
 }
 
+/* Carte v0 : "bat":{…}. mv : batterie ; cc : mA annoncés par la source ;
+ * budget : mA admis sur le rail des LED ; stop : garde de la charge (0 = non,
+ * 1 = cellule restée sous 3,0 V, 2 = charge trop longue). */
+static void bat_print(void)
+{
+    printf("\"bat\":{\"mv\":%d,\"usb\":%s,\"chg\":%s,\"cc\":%d,\"budget\":%d,\"stop\":%d}", s_v0_m.vbat_mv, s_v0_m.usb ? "true" : "false",
+           s_v0_m.charging ? "true" : "false", v0_cc_ma(s_v0_m.cc), s_v0.budget_ma, s_v0.stop);
+}
+
 /* État complet en une ligne JSON (commande « status » et flux « stream »). */
 static void status_print(int64_t now)
 {
-    printf("{\"t\":%lld,\"mac\":\"%s\",\"name\":\"%s\",\"fw\":\"%s\",\"leds\":%d,\"strip_max\":%d,\"ma\":%d,\"limiter\":%.2f,\"test\":%d,\"hue\":%.1f,\"together\":%s,\"together_f\":%.3f,\"near\":%d,\"heart_bpb\":%d,\"crowd\":%d,\"heard\":%.1f,\"interval\":%.2f,\"offset_ms\":%lld,\"phase\":%.3f,\"playing\":%s,\"ready\":%s,\"veille\":%s,\"nb\":[",
-           (long long)(now / 1000), s_name, s_nick, L2_FW_VERSION, s_leds, L2_STRIP_MAX_BRIGHTNESS, s_est_ma, s_limiter, s_test, s_hue,
+    printf("{\"t\":%lld,\"mac\":\"%s\",\"name\":\"%s\",\"fw\":\"%s\",\"board\":\"%s\",\"leds\":%d,\"strip_max\":%d,\"ma\":%d,\"limiter\":%.2f,\"test\":%d,\"hue\":%.1f,\"together\":%s,\"together_f\":%.3f,\"near\":%d,\"heart_bpb\":%d,\"crowd\":%d,\"heard\":%.1f,\"interval\":%.2f,\"offset_ms\":%lld,\"phase\":%.3f,\"playing\":%s,\"ready\":%s,\"veille\":%s,\"nb\":[",
+           (long long)(now / 1000), s_name, s_nick, L2_FW_VERSION, s_carte->name, s_leds, L2_STRIP_MAX_BRIGHTNESS, s_est_ma, s_limiter, s_test, s_hue,
            s_together ? "true" : "false", s_together_f, s_near_count, L2_HEART_BPB, s_crowd, s_heard_rate,
            beacon_interval_us() / 1000000.0f, (long long)(s_offset_us / 1000), phase_at(now) / (float)L2_BAR_US,
            animating() ? "true" : "false", animating() ? "false" : "true", s_veille ? "true" : "false");
@@ -962,6 +983,7 @@ static void status_print(int64_t now)
     int nw = 0; for (int i = 0; i < L2_WAVE_RECORDS; i++) if (s_waves[i].used) nw++;
     printf("],\"waves\":%d,", nw);
     scene_print(now);
+    if (s_carte->id == L2_CARTE_V0) { printf(","); bat_print(); }
     printf("}\n");
 }
 
@@ -978,7 +1000,7 @@ static bool config_save_leds(int leds)
  * de stdin dans la boucle de rendu. */
 static void console_help(void)
 {
-    printf("commandes : get [cle] | set cle valeur | reset [cle] | status | stream on|off|ms | log on|off | leds [N] | name [surnom] | test off|white|black|chase|px N | onde | clic | veille [on|off|toggle] | scene [normale | equipes N | vote | jauge [N] | maitre] | version | restart | help\n");
+    printf("commandes : get [cle] | set cle valeur | reset [cle] | status | stream on|off|ms | log on|off | leds [N] | name [surnom] | test off|white|black|chase|px N | onde | clic | veille [on|off|toggle] | scene [normale | equipes N | vote | jauge [N] | maitre] | carte | version | restart | help\n");
 }
 
 static void console_exec(char *line, int64_t now)
@@ -989,6 +1011,7 @@ static void console_exec(char *line, int64_t now)
     if (!*line) return;
     if (strncmp(line, "leds", 4) == 0) {
         char *arg = line + 4; while (*arg == ' ') arg++;
+        if (*arg && s_carte->fixed_leds) { printf("{\"err\":\"carte %s : rangee de %d LED soudees, rien a regler\"}\n", s_carte->name, s_carte->fixed_leds); return; }
         if (*arg) {
             int n = atoi(arg);
             if (n < 1 || n > L2_STRIP_LEDS_MAX) { printf("leds : entre 1 et %d\n", L2_STRIP_LEDS_MAX); return; }
@@ -1072,7 +1095,12 @@ static void console_exec(char *line, int64_t now)
         esp_log_level_set(TAG, strcmp(line + 4, "off") == 0 ? ESP_LOG_WARN : ESP_LOG_INFO);
         printf("{\"log\":%s}\n", strcmp(line + 4, "off") == 0 ? "false" : "true");
     } else if (strcmp(line, "version") == 0) {
-        printf("{\"fw\":\"%s\",\"board\":\"%s\",\"proto\":%d,\"proto_min\":%d,\"mac\":\"%s\",\"name\":\"%s\",\"leds\":%d,\"strip_max\":%d}\n", L2_FW_VERSION, L2_BOARD, L2_PROTO_VERSION, L2_PROTO_MIN_VERSION, s_name, s_nick, s_leds, L2_STRIP_MAX_BRIGHTNESS);
+        printf("{\"fw\":\"%s\",\"board\":\"%s\",\"proto\":%d,\"proto_min\":%d,\"mac\":\"%s\",\"name\":\"%s\",\"leds\":%d,\"strip_max\":%d}\n", L2_FW_VERSION, s_carte->name, L2_PROTO_VERSION, L2_PROTO_MIN_VERSION, s_name, s_nick, s_leds, L2_STRIP_MAX_BRIGHTNESS);
+    } else if (strcmp(line, "carte") == 0) {
+        /* La carte reconnue, et ce qui l'a fait reconnaître. */
+        printf("{\"board\":\"%s\",\"evidence\":\"%s\"", s_carte->name, carte_evidence());
+        if (s_carte->id == L2_CARTE_V0) { printf(","); bat_print(); }
+        printf("}\n");
     } else if (strcmp(line, "restart") == 0) {
         esp_restart();
     } else if (strcmp(line, "help") == 0 || strcmp(line, "?") == 0) {
@@ -1178,23 +1206,33 @@ static void show(float px[L2_STRIP_LEDS_MAX][3])
         int on = s_test == 3 ? s_test_px : s_test == 4 ? (int)((esp_timer_get_time() / 400000) % s_leds) : -1;
         for (int p = 0; p < s_leds; p++) { float v = s_test == 1 || p == on ? 1 : 0; px[p][0] = px[p][1] = px[p][2] = v; }
     }
-    for (int p = 0; p < s_leds; p++) for (int i = 0; i < 3; i++) { c[p][i] = lut[(int)(clamp01(px[p][i]) * 255)] * k; sum += c[p][i]; }
+    const bool v0 = s_carte->id == L2_CARTE_V0;
+    for (int p = 0; p < s_leds; p++) {
+        for (int i = 0; i < 3; i++) c[p][i] = lut[(int)(clamp01(px[p][i]) * 255)] * k;
+        if (v0) v0_white_cap(c[p]);         /* fiche de sa LED : 70 % au plus en blanc */
+        for (int i = 0; i < 3; i++) sum += c[p][i];
+    }
     /* Limiteur de courant par image : le courant suit les valeurs après gamma.
      * Si l'image dépasse le budget de pic, tout est réduit du même facteur
-     * (les teintes ne bougent pas). */
-    float idle = s_leds * L2_LED_IDLE_MA, ma = idle + sum / 255.0f * L2_LED_MA;
+     * (les teintes ne bougent pas). Carte v0 : sa LED est connue, et le budget
+     * est celui que ses règles d'énergie accordent à cet instant. */
+    float led_ma = s_carte->led_ma > 0 ? s_carte->led_ma : L2_LED_MA, peak = L2_STRIP_PEAK_MA;
+    if (v0 && s_v0.budget_ma < peak) peak = s_v0.budget_ma;
+    float idle = s_leds * s_carte->led_idle_ma, ma = idle + sum / 255.0f * led_ma;
     s_limiter = 1;
-    if (ma > L2_STRIP_PEAK_MA && ma > idle) {
-        s_limiter = (L2_STRIP_PEAK_MA - idle) / (ma - idle); if (s_limiter < 0) s_limiter = 0;
+    if (ma > peak && ma > idle) {
+        s_limiter = (peak - idle) / (ma - idle); if (s_limiter < 0) s_limiter = 0;
         for (int p = 0; p < s_leds; p++) for (int i = 0; i < 3; i++) c[p][i] = (uint8_t)(c[p][i] * s_limiter + 0.5f);
-        ma = L2_STRIP_PEAK_MA;
+        ma = peak;
     }
     s_est_ma = (int)(ma + 0.5f);
     for (int p = 0; p < s_leds; p++) led_strip_set_pixel(s_ext, p, c[p][0], c[p][1], c[p][2]);
     led_strip_refresh(s_ext);
-    /* LED intégrée : copie le pixel central tant que le bouton est prêt, et
-     * s'éteint pendant la période réfractaire (« pas prêt »). Ruban noir et
-     * bouton prêt : veilleuse, pour voir que la luciole vit. */
+    /* LED intégrée (la carte v0 n'en a pas) : copie le pixel central tant que
+     * le bouton est prêt, et s'éteint pendant la période réfractaire (« pas
+     * prêt »). Ruban noir et bouton prêt : veilleuse, pour voir que la
+     * luciole vit. */
+    if (!s_strip) return;
     if (animating()) led_strip_set_pixel(s_strip, 0, 0, 0, 0);
     else {
         int m = s_leds / 2; float k2 = L2_MAX_BRIGHTNESS / 255.0f;
@@ -1212,6 +1250,32 @@ static int     s_last_beat = -1;
 static int64_t s_tick_off = -1, s_send_due = 0;
 static int     s_btn_low_ms = 0;
 static bool    s_btn_pressed = false, s_btn_long = false;
+
+/* Carte v0 : une mesure par seconde, ses règles d'énergie, et ce qu'elles
+ * commandent. Le budget des LED est lu par show(). */
+static void power_tick(int64_t now)
+{
+    if (s_carte->id != L2_CARTE_V0 || now < s_v0_next) return;
+    s_v0_next = now + 1000000;
+    v0_measure_t before = s_v0_m;
+    int stop = s_v0.stop;
+    carte_v0_measure(&s_v0_m);
+    v0_rules_step(&s_v0, &s_v0_m);
+    if (s_v0_m.usb != before.usb || s_v0_m.charging != before.charging || s_v0_m.cc != before.cc)
+        ESP_LOGI(TAG, "alimentation : %s, batterie %.2f V%s, %d mA pour les LED", s_v0_m.usb ? "USB" : "batterie seule", s_v0_m.vbat_mv / 1000.0f,
+                 s_v0_m.charging ? ", en charge" : "", s_v0.budget_ma);
+    if (s_v0.stop != stop) {
+        carte_v0_charge_stop(s_v0.stop != V0_STOP_NONE);
+        if (s_v0.stop) ESP_LOGW(TAG, "charge arretee jusqu'au retrait de l'USB : %s", s_v0.stop == V0_STOP_DEAD_CELL ? "batterie encore sous 3.0 V apres 30 minutes" : "plus de 10 heures de charge");
+        else ESP_LOGI(TAG, "USB retire : la charge est de nouveau permise");
+    }
+    if (s_v0.sleep) {
+        ESP_LOGW(TAG, "batterie basse (%.2f V) : tout s'eteint, sommeil jusqu'au retour de l'USB", s_v0_m.vbat_mv / 1000.0f);
+        led_strip_clear(s_ext);
+        carte_v0_sleep_until_usb();
+        s_v0.low_s = 0; s_v0.sleep = false;     /* revenu : l'USB est arrivé entre-temps */
+    }
+}
 
 static void luciole_start(void)
 {
@@ -1235,6 +1299,7 @@ static void luciole_step(int64_t now)
         wave_tick(now);
         crowd_tick(now);
         console_tick(now);
+        power_tick(now);
         if (s_stream_on && now - s_stream_last >= s_stream_period_us) { s_stream_last = now; status_print(now); }
 
         /* Débit de balises entendu, fenêtre de 2 s (journal). */
@@ -1244,7 +1309,7 @@ static void luciole_step(int64_t now)
         }
         /* Appui court (relâché avant L2_BUTTON_LONG_MS) : onde au relâchement.
          * Appui long : veille basculée dès le seuil atteint, pas d'onde. */
-        if (gpio_get_level(L2_BUTTON_GPIO) == 0) {
+        if (gpio_get_level(s_carte->button_gpio) == 0) {
             s_btn_low_ms += L2_RENDER_MS;
             if (!s_btn_pressed && s_btn_low_ms >= L2_BUTTON_DEBOUNCE_MS) s_btn_pressed = true;
             if (s_btn_pressed && !s_btn_long && s_btn_low_ms >= L2_BUTTON_LONG_MS) {
@@ -1270,8 +1335,8 @@ static void luciole_step(int64_t now)
         if (now >= s_send_due) { int64_t iv = beacon_interval_us(); send_beacon(now); s_send_due = now + iv / 2 + esp_random() % (iv + 1); }
         /* LED bleue : un éclair à chaque battement du cœur. */
         int hb = (int)(phase_at(now) / (float)L2_BAR_US * L2_HEART_BPB);
-        if (hb != s_heart_beat) { s_heart_beat = hb; if (L2_BLUE_LED_GPIO >= 0) gpio_set_level(L2_BLUE_LED_GPIO, 1); s_tick_off = now + L2_TICK_US; }
-        if (s_tick_off >= 0 && now >= s_tick_off) { if (L2_BLUE_LED_GPIO >= 0) gpio_set_level(L2_BLUE_LED_GPIO, 0); s_tick_off = -1; }
+        if (hb != s_heart_beat) { s_heart_beat = hb; if (s_carte->blue_led_gpio >= 0) gpio_set_level(s_carte->blue_led_gpio, 1); s_tick_off = now + L2_TICK_US; }
+        if (s_tick_off >= 0 && now >= s_tick_off) { if (s_carte->blue_led_gpio >= 0) gpio_set_level(s_carte->blue_led_gpio, 0); s_tick_off = -1; }
 
         regulate(dt, now);
         render(now, px);
@@ -1291,24 +1356,39 @@ static void luciole_task(void *arg)
 /* ------------------------------------------------------------------ */
 static void led_init(void)
 {
-    uint64_t outs = gpio_bit(L2_RGB_POWER_GPIO) | gpio_bit(L2_BLUE_LED_GPIO);
+    const l2_carte_t *c = s_carte;
+    uint64_t outs = gpio_bit(c->rgb_power_gpio) | gpio_bit(c->blue_led_gpio);
     if (outs) {
         gpio_config_t io = { .pin_bit_mask = outs, .mode = GPIO_MODE_OUTPUT };
         ESP_ERROR_CHECK(gpio_config(&io));
-        if (L2_RGB_POWER_GPIO >= 0) gpio_set_level(L2_RGB_POWER_GPIO, 1);
-        if (L2_BLUE_LED_GPIO >= 0)  gpio_set_level(L2_BLUE_LED_GPIO, 0);
+        if (c->rgb_power_gpio >= 0) gpio_set_level(c->rgb_power_gpio, 1);
+        if (c->blue_led_gpio >= 0)  gpio_set_level(c->blue_led_gpio, 0);
     }
-    gpio_config_t btn = { .pin_bit_mask = 1ULL << L2_BUTTON_GPIO, .mode = GPIO_MODE_INPUT, .pull_up_en = GPIO_PULLUP_ENABLE };
+    gpio_config_t btn = { .pin_bit_mask = 1ULL << c->button_gpio, .mode = GPIO_MODE_INPUT,
+                          .pull_up_en = c->button_pullup ? GPIO_PULLUP_ENABLE : GPIO_PULLUP_DISABLE };
     ESP_ERROR_CHECK(gpio_config(&btn));
 
     led_strip_rmt_config_t rmt_cfg = { .clk_src = RMT_CLK_SRC_DEFAULT, .resolution_hz = 10 * 1000 * 1000 };
-    led_strip_config_t strip_cfg = { .strip_gpio_num = L2_RGB_DATA_GPIO, .max_leds = 1, .led_model = LED_MODEL_WS2812,
-                                     .color_component_format = LED_STRIP_COLOR_COMPONENT_FMT_GRB };
-    ESP_ERROR_CHECK(led_strip_new_rmt_device(&strip_cfg, &rmt_cfg, &s_strip));
-    led_strip_clear(s_strip);
-    led_strip_config_t ext_cfg = { .strip_gpio_num = L2_STRIP_GPIO, .max_leds = s_leds, .led_model = LED_MODEL_SK6812,
+    if (c->rgb_data_gpio >= 0) {
+        led_strip_config_t strip_cfg = { .strip_gpio_num = c->rgb_data_gpio, .max_leds = 1, .led_model = LED_MODEL_WS2812,
+                                         .color_component_format = LED_STRIP_COLOR_COMPONENT_FMT_GRB };
+        ESP_ERROR_CHECK(led_strip_new_rmt_device(&strip_cfg, &rmt_cfg, &s_strip));
+        led_strip_clear(s_strip);
+    }
+    led_strip_config_t ext_cfg = { .strip_gpio_num = c->strip_gpio, .max_leds = s_leds, .led_model = LED_MODEL_SK6812,
                                    .color_component_format = LED_STRIP_COLOR_COMPONENT_FMT_GRB };
+    if (c->id == L2_CARTE_V0) {
+        /* Rangée de la carte v0 : les temps de la fiche de sa LED, écrits en
+         * clair (ceux du modèle « SK6812 » du pilote ont changé d'une version
+         * à l'autre). */
+        ext_cfg.led_model = LED_MODEL_CUSTOM;
+        ext_cfg.timings = (led_strip_timings_t){ .t0h_ns = V0_LED_T0H_NS, .t0l_ns = V0_LED_T0L_NS, .t1h_ns = V0_LED_T1H_NS,
+                                                 .t1l_ns = V0_LED_T1L_NS, .reset_us = V0_LED_RESET_US };
+    }
     ESP_ERROR_CHECK(led_strip_new_rmt_device(&ext_cfg, &rmt_cfg, &s_ext));
+    /* Carte v0 : la donnée des LED est à 0 (aucune trame encore), le rail peut
+     * s'allumer ; la première trame, noire, part ensuite. */
+    if (c->id == L2_CARTE_V0) carte_v0_rail(true);
     led_strip_clear(s_ext);
 }
 
@@ -1355,6 +1435,25 @@ void app_main(void)
     fcntl(STDIN_FILENO, F_SETFL, fcntl(STDIN_FILENO, F_GETFL) | O_NONBLOCK);
     esp_err_t err = nvs_flash_init();
     if (err == ESP_ERR_NVS_NO_FREE_PAGES || err == ESP_ERR_NVS_NEW_VERSION_FOUND) { ESP_ERROR_CHECK(nvs_flash_erase()); ESP_ERROR_CHECK(nvs_flash_init()); }
+    /* Quelle carte ? À savoir avant de piloter la moindre broche. */
+    s_carte = carte_detect();
+    ESP_LOGI(TAG, "carte %s (%s)", s_carte->name, carte_evidence());
+    if (s_carte->id == L2_CARTE_V0) {
+        /* La batterie se lit avant d'allumer la radio et les LED : sur cellule
+         * seule et trop basse, on n'allume rien. */
+        carte_v0_start();
+        carte_v0_measure(&s_v0_m);
+        /* Une lecture basse ne suffit pas à s'endormir : on la refait deux fois. */
+        for (int i = 0; i < 2 && !v0_can_start(&s_v0_m); i++) { vTaskDelay(pdMS_TO_TICKS(200)); carte_v0_measure(&s_v0_m); }
+        if (!v0_can_start(&s_v0_m)) {
+            ESP_LOGW(TAG, "batterie basse (%.2f V) et pas d'USB : rien ne s'allume, sommeil jusqu'au retour de l'USB", s_v0_m.vbat_mv / 1000.0f);
+            carte_v0_sleep_until_usb();
+            carte_v0_measure(&s_v0_m);          /* revenu : l'USB est arrivé entre-temps */
+        }
+        v0_rules_step(&s_v0, &s_v0_m);
+        ESP_LOGI(TAG, "alimentation : %s, batterie %.2f V%s, %d mA pour les LED", s_v0_m.usb ? "USB" : "batterie seule", s_v0_m.vbat_mv / 1000.0f,
+                 s_v0_m.charging ? ", en charge" : "", s_v0.budget_ma);
+    }
     config_load();
     led_init();
     radio_init();
@@ -1362,7 +1461,7 @@ void app_main(void)
     s_wave_id = (uint16_t)esp_random();     /* numéros d'onde : jamais les mêmes qu'avant un redémarrage */
     s_hue = L2_BASE_HUE;
     ESP_LOGI(TAG, "Luciole² %s | fw %s | carte %s | protocole %d (min %d) | canal %d | %d temps x %d ms | base %.0f deg | ruban %d LED, plafond %d/255, pic %.0f mA",
-             s_name, L2_FW_VERSION, L2_BOARD, L2_PROTO_VERSION, L2_PROTO_MIN_VERSION, L2_WIFI_CHANNEL, L2_BEATS_PER_BAR, L2_BEAT_MS, L2_BASE_HUE, s_leds, L2_STRIP_MAX_BRIGHTNESS, L2_STRIP_PEAK_MA);
+             s_name, L2_FW_VERSION, s_carte->name, L2_PROTO_VERSION, L2_PROTO_MIN_VERSION, L2_WIFI_CHANNEL, L2_BEATS_PER_BAR, L2_BEAT_MS, L2_BASE_HUE, s_leds, L2_STRIP_MAX_BRIGHTNESS, L2_STRIP_PEAK_MA);
     if (s_nick[0]) ESP_LOGI(TAG, "surnom : %s", s_nick);
     console_help();
     xTaskCreate(luciole_task, "luciole", 8192, NULL, 5, NULL);

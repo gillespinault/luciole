@@ -1,16 +1,18 @@
 # Luciole² — firmware
 
-Essaim de lumières de vélo pour M5Stack NanoC6 (ESP32-C6) et AtomS3 Lite (ESP32-S3) : ruban SK6812, ESP-NOW longue portée en diffusion, sans Wi-Fi station ni serveur. Les unités ne parlent qu'entre elles et tout est borné pour tenir en foule (milliers d'unités à portée radio).
+Essaim de lumières de vélo pour M5Stack NanoC6 (ESP32-C6), AtomS3 Lite (ESP32-S3) et carte Luciole v0 (ESP32-C6, quinze LED et batterie sur la carte) : ruban SK6812, ESP-NOW longue portée en diffusion, sans Wi-Fi station ni serveur. Les unités ne parlent qu'entre elles et tout est borné pour tenir en foule (milliers d'unités à portée radio).
 
 Documentation du projet : wiki Outline, collection Luciole². Simulation d'un Critical Mass avec les mêmes règles : `../sim/index.html`. Installation par USB depuis le navigateur : `../web/`.
 
-Deux numéros de version, indépendants : `L2_FW_VERSION` (le firmware, 8.0.0) et `L2_PROTO_VERSION` (le contrat radio, 1). Le contrat est décrit en bas de `main/luciole.h` et dans la page Architecture et protocole du wiki : canal, mode longue portée, cycle, format des trames, règles d'évolution. Une luciole déjà distribuée doit rester membre de l'essaim avec les firmwares futurs.
+Deux numéros de version, indépendants : `L2_FW_VERSION` (le firmware, 8.1.0) et `L2_PROTO_VERSION` (le contrat radio, 1). Le contrat est décrit en bas de `main/luciole.h` et dans la page Architecture et protocole du wiki : canal, mode longue portée, cycle, format des trames, règles d'évolution. Une luciole déjà distribuée doit rester membre de l'essaim avec les firmwares futurs.
 
 ## Cartes et configuration
 
-Une table de brochage par cible dans `luciole.h` (`L2_BOARD`, broches du bouton, de la LED intégrée, du ruban). Un seul binaire par puce.
+Un seul binaire par puce. Le brochage de chaque carte est une description dans `main/carte.c` (bouton, LED intégrée, ruban).
 
-Le nombre de LED du ruban est une configuration en NVS (espace `luciole`, clé `leds`, 10 par défaut, 144 au plus), écrite par la page de flashage ou par la commande série `leds N`. Le courant est tenu par un limiteur par image : si l'image demande plus que `strip_peak_ma` (900 mA par défaut, estimation à `led_ma` par composante à fond), tout est atténué du même facteur. Les deux cartes ont un fusible réarmable de 1 A sur le 5 V, et le module prend ~110 mA ; une power bank d'au moins 1 A convient. Un cœur à pleine amplitude ne tire en moyenne que 10 à 25 % de son pic, l'autonomie n'est pas le facteur limitant.
+Le NanoC6 et la carte Luciole v0 ont la même puce, donc le même binaire : il reconnaît sa carte au démarrage, avant de piloter la moindre broche. Il interroge l'accéléromètre de la carte v0, sur deux broches qui ne sont reliées à rien sur un NanoC6. Si l'accéléromètre se tait, il regarde le pont de mesure de la batterie. La commande `carte` dit ce qui a été reconnu et pourquoi. Voir « Carte Luciole v0 » plus bas.
+
+Le nombre de LED du ruban est une configuration en NVS (espace `luciole`, clé `leds`, 10 par défaut, 144 au plus), écrite par la page de flashage ou par la commande série `leds N`. Le courant est tenu par un limiteur par image : si l'image demande plus que `strip_peak_ma` (900 mA par défaut, estimation à `led_ma` par composante à fond), tout est atténué du même facteur. Le NanoC6 et l'AtomS3 Lite ont un fusible réarmable de 1 A sur le 5 V, et le module prend ~110 mA ; une power bank d'au moins 1 A convient. Un cœur à pleine amplitude ne tire en moyenne que 10 à 25 % de son pic, l'autonomie n'est pas le facteur limitant.
 
 Les réglages (couleur, arc-en-ciel, cœur, onde, débit de balises, plafond et courant du ruban : 14 paramètres) sont des variables modifiées en direct par la console et enregistrées en NVS sous leur nom de clé ; les valeurs par défaut restent celles de `luciole.h`. Page web de mise au point : https://lucioles.limn-labs.xyz/luciole/.
 
@@ -18,6 +20,7 @@ Console série (USB, 115200 bauds), une commande par ligne, réponses en JSON su
 
 ```
 version              fw, carte, protocole, MAC, nombre de LED
+carte                la carte reconnue et ce qui l'a fait reconnaître ; carte v0 : batterie, USB, charge, budget des LED
 get                  tous les paramètres : [{"k","v","def","min","max","d"}, …]
 get heart_bpb        un paramètre
 set heart_bpb 4      applique et enregistre (refusé hors limites)
@@ -25,7 +28,7 @@ reset [heart_bpb]    retour au défaut, pour un paramètre ou tous
 status               état complet : ensemble/seule, teinte, foule, bouton prêt, courant, voisines (RSSI, proche, teinte, état, âge)…
 stream 500 | off     même état toutes les 500 ms (100 au moins)
 log off | on         coupe ou rétablit le journal humain (utile pendant un flux)
-leds [N]             nombre de LED ; avec N : enregistre et redémarre
+leds [N]             nombre de LED ; avec N : enregistre et redémarre (refusé sur la carte v0, dont la rangée est soudée)
 name [surnom]        surnom (7 caractères), enregistré et diffusé dans la balise (champ ajouté en fin, ignoré par les anciennes)
 test off|white|black|chase|px N   mode test du ruban (non persistant)
 onde                 lance une onde
@@ -60,7 +63,7 @@ Limites connues : rien n'est authentifié, toute luciole qui reçoit `scene` par
 
 ## Simulation
 
-`python3 simulation/essai.py` compile `main.c` tel quel avec un faux ESP-IDF (`simulation/faux_idf.h`, `simulation/sim.c`) et le fait tourner sur l'ordinateur, une copie par luciole, avec une radio qui perd des trames. Huit essais : tenue de « ensemble » sous 20 et 30 % de pertes, onde et retour à l'ambre, équipes équilibrées, vote et jauge à 20, vote de proche en proche sur une ligne de 12, jauge à 60, disparition du maître. `-v` affiche le journal des lucioles. Le banc ne dit rien de la vraie radio ni des pilotes.
+`python3 simulation/essai.py` compile `main.c` tel quel avec un faux ESP-IDF (`simulation/faux_idf.h`, `simulation/sim.c`) et le fait tourner sur l'ordinateur, une copie par luciole, avec une radio qui perd des trames. La carte est simulée aussi : un NanoC6, ou une carte v0 dont le banc dicte la batterie, l'USB et le chargeur. Neuf essais : la carte v0 et ses règles d'énergie (`v0`), tenue de « ensemble » sous 20 et 30 % de pertes, onde et retour à l'ambre, équipes équilibrées, vote et jauge à 20, vote de proche en proche sur une ligne de 12, jauge à 60, disparition du maître. `-v` affiche le journal des lucioles. Le banc ne dit rien de la vraie radio ni des pilotes.
 
 ## Comportement (firmware 8, scène normale)
 
@@ -91,7 +94,7 @@ Réglages dans `main/luciole.h`. Ruban derrière `L2_STRIP_ENABLED`, arc-en-ciel
 ## Compiler et flasher
 
 ```bash
-./flash.sh                 # un seul NanoC6 branché : port détecté
+./flash.sh                 # une seule luciole branchée (NanoC6, AtomS3 Lite ou carte v0) : port détecté
 ./flash.sh /dev/ttyACM1    # port explicite
 ./flash.sh --all --no-build --watch 30
 ```
@@ -108,6 +111,37 @@ idf.py -B build-esp32s3 -D SDKCONFIG=build-esp32s3/sdkconfig set-target esp32s3 
 ```
 
 Table de partitions `partitions.csv` : NVS à 0x9000 (la page de flashage y écrit la configuration), application de 3 Mo à 0x10000.
+
+## Carte Luciole v0
+
+La carte v0 est prise en charge depuis la version 8.1.0. Elle a été essayée le 10 décembre 2026 sur l'unité `3170`, sous USB, avec une cellule, à côté d'un NanoC6 : reconnaissance des deux cartes, ondes dans les deux sens, équipes, vote, jauge.
+
+Ne mettez jamais sur une carte v0 un binaire d'avant la 8.1.0 : il pousse GPIO19 contre la sortie du chargeur.
+
+Ce qui change sur cette carte :
+
+- Le ruban est la rangée de quinze LED soudées, de D1 (pixel 0, côté module radio) à D15 (côté USB). La configuration `leds` n'y change rien.
+- Le bouton est SW3, au dos, côté USB. Il n'y a ni LED intégrée ni LED bleue.
+- Le port Grove ne sert pas encore : il reste au repos, et un ruban branché dessus reste éteint.
+- L'accéléromètre ne sert qu'à reconnaître la carte.
+
+L'alimentation suit des règles, écrites dans `main/carte_v0.h` et déroulées par l'essai `v0` de la simulation. Leurs seuils sont prudents et n'ont pas encore été mesurés sur une carte.
+
+- La batterie se lit avant d'allumer la radio. Sur cellule seule et sous 3,5 V, la carte n'allume rien et dort jusqu'au retour de l'USB.
+- En marche, sous 3,5 V pendant une minute sur cellule seule, elle éteint tout et dort de même. Le réveil se fait en branchant l'USB.
+- Le courant des LED a un budget, que le limiteur par image applique. Sur batterie : 378 mA au-dessus de 3,7 V, puis moins quand la tension baisse (150 mA à 3,5 V). Sous USB : 378 mA si la source annonce 1,5 A ou plus, 150 mA sinon. Un câble USB-A vers USB-C annonce toujours 0,5 A.
+- Une LED n'est jamais à plus de 70 % en blanc : c'est la limite de sa fiche.
+- La luciole éclaire pendant la charge. La charge reste lente (0,4 A).
+- La charge est arrêtée si la batterie est encore sous 3,0 V après 30 minutes, ou après 10 heures de charge de suite. Elle est rendue au retrait de l'USB.
+
+La commande `status` ajoute `"bat":{"mv","usb","chg","cc","budget","stop"}` : tension de la batterie, USB présent, charge en cours, courant annoncé par la source, budget des LED, arrêt de la charge par la garde.
+
+Limites connues :
+
+- La carte n'a pas d'interrupteur, et l'appui long ne fait que la veille : la radio reste allumée. Une carte laissée sur batterie marche jusqu'à 3,5 V, puis dort.
+- La tension lue reste à vérifier au multimètre. Le 10 décembre, la carte `3170` lisait 4,02 V avec ce firmware, et 4,09 V une demi-heure plus tôt avec le programme d'essai de la carte. L'écart n'est pas expliqué.
+- Sous USB et sans cellule, la tension lue est celle de la sortie du chargeur : elle ne veut rien dire.
+- Le sommeil profond et le réveil par l'USB n'ont pas encore été essayés sur une carte. La marche sur cellule seule non plus.
 
 ## Lire la console
 

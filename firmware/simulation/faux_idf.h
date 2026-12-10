@@ -93,6 +93,7 @@ esp_err_t nvs_set_str(nvs_handle_t h, const char *k, const char *v);
 /* GPIO, USB, ruban */
 typedef enum { GPIO_MODE_INPUT = 1, GPIO_MODE_OUTPUT = 2 } gpio_mode_t;
 #define GPIO_PULLUP_ENABLE 1
+#define GPIO_PULLUP_DISABLE 0
 typedef struct { uint64_t pin_bit_mask; gpio_mode_t mode; int pull_up_en; } gpio_config_t;
 esp_err_t gpio_config(const gpio_config_t *c);
 esp_err_t gpio_set_level(int gpio, uint32_t level);
@@ -101,9 +102,10 @@ typedef struct { uint32_t tx_buffer_size, rx_buffer_size; } usb_serial_jtag_driv
 esp_err_t usb_serial_jtag_driver_install(usb_serial_jtag_driver_config_t *c);
 void usb_serial_jtag_vfs_use_driver(void);
 typedef struct sim_strip *led_strip_handle_t;
-enum { RMT_CLK_SRC_DEFAULT, LED_MODEL_WS2812, LED_MODEL_SK6812, LED_STRIP_COLOR_COMPONENT_FMT_GRB };
+enum { RMT_CLK_SRC_DEFAULT, LED_MODEL_WS2812, LED_MODEL_SK6812, LED_MODEL_CUSTOM, LED_STRIP_COLOR_COMPONENT_FMT_GRB };
 typedef struct { int clk_src; uint32_t resolution_hz; } led_strip_rmt_config_t;
-typedef struct { int strip_gpio_num; uint32_t max_leds; int led_model, color_component_format; } led_strip_config_t;
+typedef struct { uint32_t t0h_ns, t0l_ns, t1h_ns, t1l_ns, reset_us; } led_strip_timings_t;
+typedef struct { int strip_gpio_num; uint32_t max_leds; int led_model, color_component_format; led_strip_timings_t timings; } led_strip_config_t;
 esp_err_t led_strip_new_rmt_device(const led_strip_config_t *c, const led_strip_rmt_config_t *r, led_strip_handle_t *h);
 esp_err_t led_strip_clear(led_strip_handle_t h);
 esp_err_t led_strip_set_pixel(led_strip_handle_t h, uint32_t i, uint32_t r, uint32_t g, uint32_t b);
