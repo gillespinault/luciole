@@ -1,11 +1,11 @@
 # Luciole²
 
-Lumières de vélo qui se parlent. Un essaim de petites unités (M5Stack NanoC6 ou AtomS3 Lite, ruban de LED SK6812) qui se découvrent par radio ESP-NOW longue portée, sans coordinateur ni réseau, et qui montrent d'un coup d'œil si on roule seul ou ensemble. Première sortie : Critical Mass de Bruxelles, 30 octobre 2026, avec les Merveilleux Fous Roulants.
+Lumières de vélo qui se parlent. Un essaim de petites unités (M5Stack NanoC6 et ruban de LED SK6812, ou carte Luciole) qui se découvrent par radio ESP-NOW longue portée, sans coordinateur ni réseau, et qui montrent d'un coup d'œil si on roule seul ou ensemble. Première sortie : Critical Mass de Bruxelles, 30 octobre 2026, avec les Merveilleux Fous Roulants.
 
 | Dossier | Contenu |
 |---|---|
 | `firmware/` | Firmware ESP-IDF, une image par puce, nombre de LED en configuration. Voir `firmware/README.md`. |
-| `web/` | Site public https://lucioles.limn-labs.xyz, publié par GitHub Pages à chaque push sur `main` : présentation, installation par USB depuis le navigateur (ESP Web Tools), page du maître `maitre/` (scènes : équipes, vote, jauge), page de mise au point `luciole/` (état en direct, graphes, réglages, enregistrement CSV, sur ordinateur et Android), simulation. |
+| `web/` | Site public https://lucioles.limn-labs.xyz, publié par GitHub Pages à chaque push sur `main` : présentation, installation par USB depuis le navigateur (ESP Web Tools), page du maître `maitre/` (scènes : équipes, vote, jauge), page de réglage `luciole/` (luminosité, nombre de LED, nom, essai du ruban, sur ordinateur et Android), simulation. |
 | `sim/` | Simulation d'un Critical Mass : 20 000 vélos, 1 000 lucioles, mêmes règles que le firmware. Un fichier HTML, à ouvrir tel quel. |
 
 Documentation du projet : wiki Outline, collection Luciole² (journal, décisions, architecture et contrat radio, matériel).
@@ -17,7 +17,7 @@ Ouvrir https://lucioles.limn-labs.xyz dans Chrome ou Edge sur un ordinateur, bra
 En local, sans GitHub Pages : compiler (`firmware/README.md`), puis
 
 ```bash
-python3 web/build.py --local          # assemble web/firmware/ (binaires, configurations NVS, manifestes)
+python3 web/build.py --local          # assemble web/firmware/ (binaires, manifeste d'installation)
 python3 -m http.server 8766 --directory web
 ```
 
@@ -25,7 +25,9 @@ Web Serial exige HTTPS ou `localhost` : pour flasher depuis un autre poste, il f
 
 ## Régler une luciole sans la reflasher
 
-https://lucioles.limn-labs.xyz/luciole/ : la luciole branchée en USB envoie son état en JSON (commande `stream`) et accepte `set clé valeur` pour chacun de ses 14 réglages, enregistrés en NVS. La page trace le signal des voisines, l'état, la phase, la radio et les ondes ; enregistre en CSV avec GPS ; gère des profils. Sur Android, elle parle à la luciole par WebUSB avec sa propre couche CDC (le Web Serial de Chrome Android ne sait pas ouvrir un appareil USB). Détail des commandes dans `firmware/README.md`.
+https://lucioles.limn-labs.xyz/luciole/ : la page se connecte à la luciole branchée en USB et lui demande son état deux fois par seconde (commande `status`). On y règle la luminosité (`set strip_max`), le nombre de LED (`leds N`) et le nom (`name`), on lance une onde, on allume le ruban en blanc pour le vérifier. Elle dit quelles lucioles sont entendues autour et, sur la carte Luciole, où en est la batterie. Chaque réglage est confirmé par l'état que la luciole renvoie, pas par l'envoi de la commande.
+
+La liaison USB est dans `web/lien.js` : Web Serial sur ordinateur, et sur Android WebUSB avec sa propre couche CDC (le Web Serial de Chrome Android ne sait pas ouvrir un appareil USB). Les autres réglages du firmware restent accessibles par la console (`firmware/console.sh`, commandes dans `firmware/README.md`). L'ancienne page de mise au point (graphes, enregistrement CSV avec GPS, profils) est dans l'historique git, jusqu'au commit `401f307`.
 
 ## Faire évoluer le firmware sans casser l'essaim
 

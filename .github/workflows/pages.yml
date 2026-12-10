@@ -16,23 +16,20 @@ concurrency:
 
 jobs:
   firmware:
-    name: firmware ${{ matrix.target }}
+    name: firmware esp32c6
     runs-on: ubuntu-latest
-    strategy:
-      matrix:
-        target: [esp32c6, esp32s3]
     steps:
       - uses: actions/checkout@v4
       - name: compiler (ESP-IDF v5.5)
         uses: espressif/esp-idf-ci-action@v1
         with:
           esp_idf_version: v5.5
-          target: ${{ matrix.target }}
+          target: esp32c6
           path: firmware
-          command: idf.py -B build set-target ${{ matrix.target }} build
+          command: idf.py -B build set-target esp32c6 build
       - uses: actions/upload-artifact@v4
         with:
-          name: ${{ matrix.target }}
+          name: esp32c6
           path: |
             firmware/build/bootloader/bootloader.bin
             firmware/build/partition_table/partition-table.bin
@@ -52,17 +49,10 @@ jobs:
           path: artefacts
       - name: ranger les binaires
         run: |
-          for t in esp32c6 esp32s3; do
-            mkdir -p web/firmware/$t
-            cp artefacts/$t/bootloader/bootloader.bin artefacts/$t/partition_table/partition-table.bin artefacts/$t/luciole.bin web/firmware/$t/
-          done
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-      - name: configurations NVS et manifestes
-        run: |
-          pip install esp-idf-nvs-partition-gen
-          python3 web/build.py --repo "https://github.com/${{ github.repository }}"
+          mkdir -p web/firmware/esp32c6
+          cp artefacts/esp32c6/bootloader/bootloader.bin artefacts/esp32c6/partition_table/partition-table.bin artefacts/esp32c6/luciole.bin web/firmware/esp32c6/
+      - name: manifeste d'installation
+        run: python3 web/build.py
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

@@ -44,6 +44,7 @@
     <a href="#voir">Ce qu'on voit</a>
     <a href="#materiel">Matériel</a>
     <a href="#installer">Installer</a>
+    <a href="luciole/">Régler</a>
     <a href="maitre/">Luciole maître</a>
     <a href="simulation/">Simulation</a>
     <a href="https://github.com/gillespinault/luciole">Code source</a>
@@ -85,12 +86,11 @@
   <h2>Matériel</h2>
   <p>Une luciole, c'est trois pièces du commerce, sans soudure :</p>
   <ul>
-    <li>un module M5Stack <strong>NanoC6</strong> (puce ESP32-C6) ou <strong>AtomS3 Lite</strong> (ESP32-S3) ;</li>
+    <li>un module M5Stack <strong>NanoC6</strong> (puce ESP32-C6) ;</li>
     <li>un ruban de LED SK6812 branché sur le port Grove du module, 10 LED dans le kit de départ, jusqu'à 144 ;</li>
     <li>une batterie externe USB (power bank) pour une sortie de plusieurs heures.</li>
   </ul>
   <p>Les modules se parlent en ESP-NOW, un protocole radio d'Espressif sans point d'accès Wi-Fi, ici en mode longue portée. La portée entre deux vélos dépend beaucoup des corps et des obstacles : de quelques dizaines de mètres dans un peloton dense à quelques centaines en terrain dégagé.</p>
-  <p class="note">La prise en charge de l'AtomS3 Lite est en cours de validation sur matériel.</p>
   <p class="note">Une carte sur mesure existe à l'état de prototype : la carte Luciole, avec quinze LED et une batterie sur la carte. Cette page l'installe aussi, depuis la version 8.1.</p>
 </section>
 
@@ -109,22 +109,20 @@
     </ol>
   </div>
   <div class="card">
-    <label for="leds">Nombre de LED sur le ruban</label>
-    <input type="number" id="leds" min="1" max="144" step="1" value="10" inputmode="numeric">
-    <p class="note">La carte (NanoC6, AtomS3 Lite ou carte Luciole) est reconnue automatiquement. Le nombre de LED est enregistré dans la luciole. Il peut être changé plus tard en réinstallant, ou par la console avec <code>leds N</code>. Les quinze LED de la carte Luciole sont soudées : ce nombre n'y change rien.</p>
-    <esp-web-install-button id="install">
+    <esp-web-install-button id="install" manifest="firmware/manifest.json">
       <span slot="unsupported"></span>
       <span slot="not-allowed">Cette page doit être ouverte en HTTPS.</span>
     </esp-web-install-button>
     <p class="note" id="hint">Cliquez sur le bouton, choisissez le port de la luciole dans la fenêtre du navigateur, puis cliquez sur <strong>Install</strong>. À la fin, le ruban montre l'arc-en-ciel.</p>
+    <p class="note">La carte (NanoC6 ou carte Luciole) est reconnue automatiquement. Une mise à jour garde le nombre de LED, le nom et la luminosité de la luciole, tant que la case <strong>Erase device</strong> reste décochée. Après une première installation, la luciole allume 10 LED : réglez le nombre de LED de votre ruban dans la page <a href="luciole/">Régler ma luciole</a>. Les quinze LED de la carte Luciole sont soudées : il n'y a rien à régler.</p>
   </div>
   <div class="card">
-    <h3 style="margin-top:0">Régler et observer sans réinstaller</h3>
-    <p>La page <a href="luciole/">mise au point par USB</a> lit l'état de la luciole en continu et permet de modifier ses réglages sans réinstaller : graphe du signal de chaque voisine, état, écart de phase, charge radio, événements d'onde. Sept réglages essentiels, les autres par groupes, chacun avec une explication. Enregistrement en CSV avec la position GPS du téléphone, profils de réglages, surnom, test du ruban. Les réglages sont enregistrés dans la luciole. Fonctionne sur ordinateur (Chrome, Edge) et sur Android (Chrome, câble USB-C vers USB-C), et s'installe sur l'écran d'accueil du téléphone.</p>
+    <h3 style="margin-top:0">Régler sans réinstaller</h3>
+    <p>La page <a href="luciole/">Régler ma luciole</a> se connecte à la luciole par USB. On y règle sa luminosité, son nombre de LED et son nom, on essaie une onde, on allume tout le ruban en blanc pour le vérifier. Elle dit aussi quelles lucioles sont entendues autour, et où en est la batterie de la carte Luciole. Les réglages sont enregistrés dans la luciole. La page marche sur ordinateur (Chrome, Edge) et sur Android (Chrome, câble USB-C vers USB-C), et s'installe sur l'écran d'accueil du téléphone.</p>
   </div>
   <div class="card">
     <h3 style="margin-top:0">Vérifier</h3>
-    <p>Après l'installation, le bouton propose <strong>Logs &amp; Console</strong>. La première ligne de la luciole donne sa version et sa carte (<code>M5NanoC6</code>, <code>M5AtomS3Lite</code> ou <code>LucioleV0</code>) :</p>
+    <p>Après l'installation, le bouton propose <strong>Logs &amp; Console</strong>. La première ligne de la luciole donne sa version et sa carte (<code>M5NanoC6</code> ou <code>LucioleV0</code>) :</p>
     <pre>luciole: Luciole² 1414 | fw 6.0.0 | carte M5NanoC6 | protocole 1 (min 1) | … | ruban 10 LED</pre>
     <p>Commandes utiles dans cette console : <code>version</code>, <code>leds 30</code> (puis redémarrage), <code>onde</code> (lance une onde comme un appui sur le bouton), <code>help</code>.</p>
   </div>
@@ -139,7 +137,7 @@
   <h2>Liens</h2>
   <ul>
     <li><a href="https://github.com/gillespinault/luciole">Code source sur GitHub</a> : firmware, cette page, la simulation.</li>
-    <li><a href="luciole/">Mise au point par USB</a> : état en direct, graphes, réglages et enregistrement d'une luciole branchée, sur ordinateur ou Android.</li>
+    <li><a href="luciole/">Régler ma luciole</a> : luminosité, nombre de LED, nom et essai du ruban d'une luciole branchée en USB, sur ordinateur ou Android.</li>
     <li><a href="maitre/">Luciole maître</a> : lancer une scène pour tout un groupe (équipes de couleurs, vote, jauge) et lire le résultat, depuis une luciole branchée en USB, sur ordinateur ou Android.</li>
     <li><a href="simulation/">Simulation d'un Critical Mass</a> : 20 000 vélos, 1 000 lucioles, les mêmes règles que le firmware, des appuis sur les boutons au hasard ou à la souris.</li>
   </ul>
@@ -160,19 +158,11 @@
   beat();
 
   /* Installation */
-  const sel = document.getElementById('leds'), btn = document.getElementById('install');
+  const btn = document.getElementById('install');
   if (!('serial' in navigator)) document.getElementById('nosupport').hidden = false;
   const idx = await fetch('firmware/index.json', { cache: 'no-store' }).then(r => r.json()).catch(() => null);
   if (!idx) { document.getElementById('hint').textContent = 'Les binaires ne sont pas encore publiés sur ce site.'; btn.hidden = true; }
-  else {
-    document.getElementById('version').textContent = 'Firmware ' + idx.version + ', contrat radio ' + idx.protocol + '.';
-    sel.min = idx.min; sel.max = idx.max; sel.value = idx.default;
-    const apply = () => {
-      let n = Math.round(Number(sel.value)); if (sel.value === '' || Number.isNaN(n)) n = idx.default; if (n < idx.min) n = idx.min; if (n > idx.max) n = idx.max; sel.value = n;
-      btn.setAttribute('manifest', 'firmware/manifest-' + n + '.json');
-    };
-    sel.addEventListener('change', apply); sel.addEventListener('input', apply); apply();
-  }
+  else document.getElementById('version').textContent = 'Firmware ' + idx.version + ', contrat radio ' + idx.protocol + '.';
 </script>
 </body>
 </html>

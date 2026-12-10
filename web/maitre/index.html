@@ -182,17 +182,21 @@ async function readLoop() {
       const value = await l.read(); if (value === null) break;
       if (!value.byteLength) continue;
       buf += dec.decode(value, { stream: true });
-      let i; while ((i = buf.indexOf('\n')) >= 0) { const line = buf.slice(0, i).replace(/\r$/, ''); buf = buf.slice(i + 1); onLine(line); }
+      let i; while ((i = buf.indexOf('\n')) >= 0) { const line = buf.slice(0, i).replace(/\r$/, ''); buf = buf.slice(i + 1);
+        /* Une erreur de la page sur une ligne ne doit pas couper la liaison. */
+        try { onLine(line); } catch (e) { log('err', 'ligne non traitée : ' + errText(e)); } }
     }
   } catch (e) { if (!closing) log('err', 'lecture : ' + errText(e)); }
   if (link === l) disconnect();
 }
 
-/* Garde : la console USB d'une luciole peut se figer en émission (vu le 20
- * novembre 2026, cause non trouvée) alors qu'elle reçoit encore ses
- * commandes. Sans nouvelles : on redemande le flux, puis on la redémarre. La
- * scène n'est pas perdue, elle vit dans le groupe ; la luciole la retrouve en
- * une seconde et la page lui rend son rôle de maître. */
+/* Garde : après un branchement, la console USB d'une luciole peut rester
+ * muette alors qu'elle reçoit encore ses commandes (défaut du pilote USB de
+ * la puce, esp-idf #17432). Le firmware 8.2.1 s'en sort seul. Pour les plus
+ * anciens : sans nouvelles, on redemande le flux, puis on redémarre la
+ * luciole, ce qui la fait reparler. La scène n'est pas perdue, elle vit dans
+ * le groupe ; la luciole la retrouve en une seconde et la page lui rend son
+ * rôle de maître. */
 setInterval(() => {
   if (!link) return;
   const quiet = Date.now() - lastRx;
@@ -212,9 +216,12 @@ const pl = (n, mot) => n + ' ' + mot + (n > 1 ? 's' : '');
 
 function onLine(line) {
   if (!line.startsWith('{')) { if (line.trim()) log('', line); return; }
-  let d; try { d = JSON.parse(line); } catch (e) { return; }
+  /* Une ligne d'état, même illisible, dit que la luciole parle encore : la garde
+   * ne doit redémarrer la luciole que sur son silence. */
   lastRx = Date.now(); restarted = false;
-  if (d.board) { me = d; $('id').textContent = `${d.mac}${d.name ? ' « ' + d.name + ' »' : ''} · firmware ${d.fw}`; return; }
+  let d; try { d = JSON.parse(line); } catch (e) { return; }
+  /* La réponse à « version ». Depuis la 8.1.0 la ligne d'état porte aussi « board » : c'est l'absence de « t » qui les distingue. */
+  if (d.board && d.t === undefined) { me = d; $('id').textContent = `${d.mac}${d.name ? ' « ' + d.name + ' »' : ''} · firmware ${d.fw}`; return; }
   if (d.err) { log('err', d.err); return; }
   if (d.scene && d.mac === undefined && d.t === undefined) { render(d.scene); return; }     /* réponse à « scene … » */
   if (d.t === undefined) return;
@@ -237,8 +244,8 @@ function render(s) {
   card.hidden = t === 0;
   if (t === 1) {
     $('result-title').textContent = 'Équipes';
-    R.innerHTML = '<div class="chips">' + c.map((n, k) => `<span style="border-left-color:hsl(${EQUIPES[k][1]} 90% 55%)">${EQUIPES[k][0]} · ${n}</span>`).join('') + '</div>';
-    $('result-note').textContent = `${pl(s.n, 'luciole')} : celle-ci et celles qu'elle entend en direct. Sa propre équipe : ${EQUIPES[s.mine][0]}.`;
+    R.innerHTML = '<div class="chips">' + c.slice(0, EQUIPES.length).map((n, k) => `<span style="border-left-color:hsl(${EQUIPES[k][1]} 90% 55%)">${EQUIPES[k][0]} · ${n}</span>`).join('') + '</div>';
+    $('result-note').textContent = `${pl(s.n, 'luciole')} : celle-ci et celles qu'elle entend en direct. Sa propre équipe : ${(EQUIPES[s.mine] || ['?'])[0]}.`;
   } else if (t === 2) {
     const a = c[1] || 0, b = c[2] || 0, v = a + b, pct = x => v ? Math.round(100 * x / v) : 0;
     $('result-title').textContent = 'Vote';
